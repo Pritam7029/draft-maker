@@ -123,6 +123,8 @@ button.small { padding: 1px 8px; }
 .rf-top { display: flex; gap: 6px; }
 .rf-search { flex: 1; min-width: 0; }
 .rf-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow: auto; }
+.rf-tags.big { max-height: none; flex: 1 1 auto; min-height: 0; align-content: flex-start; }
+.rf-list.idle { flex: 0 0 auto; }
 .rf-tag { padding: 1px 8px; border-radius: 999px; font-size: 12px; }
 .rf-tag.on { background: #3b6cf6; border-color: #3b6cf6; }
 .rf-tag.on .muted { color: #dfe6ff; }
