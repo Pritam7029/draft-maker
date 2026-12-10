@@ -10,12 +10,14 @@ import {
 
 /** Searchable, tagged library of playable reference clips (stored in Supabase). */
 export function ReferencesPanel() {
-  const { refs, loaded, error } = useRefs()
+  const { refs, loaded, error, focus } = useRefs()
   const [q, setQ] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [sel, setSel] = useState<string | null>(null)
   const [editing, setEditing] = useState<Ref | 'new' | null>(null)
   const search = useRef<HTMLInputElement>(null)
+  // A reference block was clicked on the timeline: open it here
+  useEffect(() => { if (focus) { setEditing(null); setSel(focus.id) } }, [focus?.n])
 
   const [listMode, setListMode] = useState(() => localStorage.getItem('draftmaker:refs:view') === 'list')
   const toggleView = () => setListMode((m) => { setTags([]); localStorage.setItem('draftmaker:refs:view', m ? 'tags' : 'list'); return !m })

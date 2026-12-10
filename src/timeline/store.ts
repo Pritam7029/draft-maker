@@ -14,10 +14,10 @@ type State = {
 let state: State = { scriptId: null, data: emptyTimeline(), loaded: false, playhead: 0, playing: false, rate: 1, canUndo: false, canRedo: false }
 
 /* Undo history: snapshots of the two tracks (footage bin changes aren't undoable). */
-type Snap = Pick<TimelineData, 'video' | 'script'>
+type Snap = Pick<TimelineData, 'video' | 'script' | 'refs'>
 let undoStack: Snap[] = [], redoStack: Snap[] = []
 let gesture = false
-const snapOf = (d: TimelineData): Snap => ({ video: d.video, script: d.script })
+const snapOf = (d: TimelineData): Snap => ({ video: d.video, script: d.script, refs: d.refs })
 const syncFlags = () => { state = { ...state, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 } }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -60,7 +60,7 @@ export const tl = {
   update(fn: (d: TimelineData) => TimelineData) {
     const prev = state.data, next = fn(prev)
     if (next === prev) return
-    if (!gesture && (next.video !== prev.video || next.script !== prev.script)) {
+    if (!gesture && (next.video !== prev.video || next.script !== prev.script || next.refs !== prev.refs)) {
       undoStack = [...undoStack.slice(-199), snapOf(prev)]; redoStack = []
     }
     state = { ...state, data: next }

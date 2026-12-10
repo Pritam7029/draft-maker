@@ -39,6 +39,13 @@ export function DockLayout({ onApi }: { onApi: (api: DockviewApi) => void }) {
       defaultLayout(e.api)
     }
     e.api.onDidLayoutChange(() => localStorage.setItem(KEY, JSON.stringify(e.api.toJSON())))
+    // Other panels can bring a panel to the front (e.g. timeline reference block → References)
+    window.addEventListener('draftmaker:show-panel', (ev) => {
+      const id = (ev as CustomEvent<string>).detail
+      const p = e.api.getPanel(id)
+      if (p) p.api.setActive()
+      else if (PANELS[id]) e.api.addPanel({ id, component: id, title: PANELS[id].title, floating: { width: 480, height: 420 } })
+    })
     onApi(e.api)
   }
   return <DockviewReact className="dock" theme={themeAbyss} components={components} onReady={onReady} />

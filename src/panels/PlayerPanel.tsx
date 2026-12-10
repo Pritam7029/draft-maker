@@ -25,6 +25,7 @@ export function PlayerPanel() {
   const act = activeAt(data.video, playhead)
   const src = act ? clipUrl(byId.get(act.clipId)) : null
   const line = data.script.find((s) => playhead >= s.start && playhead < s.start + s.dur)
+  const refNow = (data.refs ?? []).find((s) => playhead >= s.start && playhead < s.start + s.dur)
 
   // Point the <video> at the active clip and the right frame
   useEffect(() => {
@@ -81,6 +82,7 @@ export function PlayerPanel() {
         {!act && <div className="pl-gap muted">{data.video.length ? '' : 'Timeline preview'}</div>}
         {act && !src && <div className="pl-gap muted">Clip not playable here (add API key / relink)</div>}
         {showText && line && <div className="pl-caption">{line.text}</div>}
+        {refNow && <div className="pl-ref" title={refNow.title}>{refNow.tags.length ? refNow.tags.map((t) => '#' + t).join(' ') : refNow.title}</div>}
       </div>
       <div className="pl-bar">
         <button className="primary" onClick={() => tl.setPlaying(!playing)}>{playing ? '⏸' : '▶'}</button>
