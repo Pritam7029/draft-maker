@@ -83,7 +83,7 @@ function Workspace({ session }: { session: Session | null }) {
             {scripts.length === 0 && <option value="">No scripts yet</option>}
             {scripts.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
           </select>
-          <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : '⬆ Upload script'}</button>
+          <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : 'Upload script'}</button>
           <button onClick={newBlank}>New blank</button>
           {current && <button onClick={remove}>Delete</button>}
           <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"

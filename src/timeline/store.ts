@@ -6,8 +6,19 @@ import { emptyTimeline, type TimelineData } from './types'
  * One shared timeline per script, used by the Footage, Timeline and Player panels.
  * Saved to Supabase table `timelines` (or localStorage when Supabase isn't configured).
  */
-type State = { scriptId: string | null; data: TimelineData; loaded: boolean; playhead: number; playing: boolean }
-let state: State = { scriptId: null, data: emptyTimeline(), loaded: false, playhead: 0, playing: false }
+type State = {
+  scriptId: string | null; data: TimelineData; loaded: boolean; playhead: number; playing: boolean
+  rate: number // playback speed; negative = reverse (J)
+  canUndo: boolean; canRedo: boolean
+}
+let state: State = { scriptId: null, data: emptyTimeline(), loaded: false, playhead: 0, playing: false, rate: 1, canUndo: false, canRedo: false }
+
+/* Undo history: snapshots of the two tracks (footage bin changes aren't undoable). */
+type Snap = Pick<TimelineData, 'video' | 'script'>
+let undoStack: Snap[] = [], redoStack: Snap[] = []
+let gesture = false
+const snapOf = (d: TimelineData): Snap => ({ video: d.video, script: d.script })
+const syncFlags = () => { state = { ...state, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 } }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
@@ -16,7 +27,8 @@ const LS = 'draftmaker:timeline:'
 let saveTimer: number | undefined
 
 async function load(scriptId: string) {
-  state = { ...state, scriptId, data: emptyTimeline(), loaded: false, playhead: 0, playing: false }
+  undoStack = []; redoStack = []
+  state = { ...state, scriptId, data: emptyTimeline(), loaded: false, playhead: 0, playing: false, rate: 1, canUndo: false, canRedo: false }
   emit()
   let data: TimelineData | null = null
   try {
@@ -44,13 +56,34 @@ function persist() {
 
 export const tl = {
   get: () => state,
+  /** Change the timeline. Edits to the tracks are undoable automatically. */
   update(fn: (d: TimelineData) => TimelineData) {
-    state = { ...state, data: fn(state.data) }
-    emit()
+    const prev = state.data, next = fn(prev)
+    if (next === prev) return
+    if (!gesture && (next.video !== prev.video || next.script !== prev.script)) {
+      undoStack = [...undoStack.slice(-199), snapOf(prev)]; redoStack = []
+    }
+    state = { ...state, data: next }
+    syncFlags(); emit()
     if (state.loaded) persist()
   },
+  /** Group a drag (many updates) into one undo step. */
+  beginGesture() { if (gesture) return; undoStack = [...undoStack.slice(-199), snapOf(state.data)]; redoStack = []; gesture = true; syncFlags(); emit() },
+  endGesture() {
+    gesture = false
+    const top = undoStack[undoStack.length - 1]
+    if (top && JSON.stringify(top) === JSON.stringify(snapOf(state.data))) { undoStack.pop(); syncFlags(); emit() }
+  },
+  undo() {
+    const s = undoStack.pop(); if (!s) return
+    redoStack.push(snapOf(state.data)); state = { ...state, data: { ...state.data, ...s } }; syncFlags(); emit(); persist()
+  },
+  redo() {
+    const s = redoStack.pop(); if (!s) return
+    undoStack.push(snapOf(state.data)); state = { ...state, data: { ...state.data, ...s } }; syncFlags(); emit(); persist()
+  },
   setPlayhead(t: number) { state = { ...state, playhead: Math.max(0, t) }; emit() },
-  setPlaying(p: boolean) { state = { ...state, playing: p }; emit() },
+  setPlaying(p: boolean, rate = 1) { state = { ...state, playing: p, rate: p ? rate : 1 }; emit() },
 }
 
 /** Subscribe a panel to the timeline of the given script. */
