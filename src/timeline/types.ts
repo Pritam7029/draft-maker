@@ -40,6 +40,9 @@ export interface TimelineData {
   script: TLScript[]
   fps: number
   mediaRoot: string // local folder where the same files live, for Premiere relinking
+  vLocked?: boolean
+  sLocked?: boolean
+  vMuted?: boolean
 }
 
 export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], fps: 25, mediaRoot: '' })

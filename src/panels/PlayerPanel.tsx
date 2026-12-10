@@ -12,7 +12,8 @@ const activeAt = (video: TLClip[], t: number) => video.find((c) => t >= c.start 
 /** Program monitor: plays the timeline (A-roll clips back to back, script passage as a caption). */
 export function PlayerPanel() {
   const { current } = useApp()
-  const { data, playhead, playing } = useTimeline(current?.id)
+  const { data, playhead, playing, rate } = useTimeline(current?.id)
+  const fwd = playing && rate > 0
   const v = useRef<HTMLVideoElement>(null)
   const loadedSrc = useRef<string | null>(null)
   const [, rerender] = useState(0)
@@ -29,17 +30,19 @@ export function PlayerPanel() {
   useEffect(() => {
     const el = v.current
     if (!el) return
+    el.muted = !!data.vMuted
     if (!act || !src) { if (!el.paused) el.pause(); return }
     const want = act.in + (playhead - act.start)
     if (loadedSrc.current !== src) {
       loadedSrc.current = src
       el.src = src
       el.currentTime = want
-    } else if (!playing && Math.abs(el.currentTime - want) > 0.04) el.currentTime = want
-    else if (playing && Math.abs(el.currentTime - want) > 0.35 && !el.seeking) el.currentTime = want
-    if (playing && el.paused) el.play().catch(() => {})
-    if (!playing && !el.paused) el.pause()
-  }, [act?.id, src, playhead, playing])
+    } else if (!fwd && Math.abs(el.currentTime - want) > 0.04 && !(playing && el.seeking)) el.currentTime = want
+    else if (fwd && Math.abs(el.currentTime - want) > 0.35 && !el.seeking) el.currentTime = want
+    if (fwd) el.playbackRate = rate
+    if (fwd && el.paused) el.play().catch(() => {})
+    if (!fwd && !el.paused) el.pause()
+  }, [act?.id, src, playhead, playing, rate, data.vMuted])
 
   // Clock: follow the video while a clip plays, wall clock across gaps
   useEffect(() => {
@@ -50,18 +53,23 @@ export function PlayerPanel() {
       const st = tl.get(), el = v.current
       const a = activeAt(st.data.video, st.playhead)
       let t: number
+      if (st.rate < 0) {
+        t = st.playhead + dt * st.rate // reverse shuttle: wall clock, video seeks
+        if (t <= 0) { tl.setPlayhead(0); tl.setPlaying(false); return }
+        tl.setPlayhead(t); raf = requestAnimationFrame(tick); return
+      }
       if (a && el && loadedSrc.current && !el.seeking && el.readyState >= 2 && !el.paused) t = a.start + (el.currentTime - a.in)
       else if (a && el && loadedSrc.current) t = st.playhead // waiting for the clip to load/seek
-      else t = st.playhead + dt
+      else t = st.playhead + dt * st.rate
       if (a && t >= clipEnd(a) - 0.02) t = clipEnd(a)
       if (t >= totalDuration(st.data)) { tl.setPlayhead(totalDuration(st.data)); tl.setPlaying(false); return }
       tl.setPlayhead(t)
       raf = requestAnimationFrame(tick)
     }
-    if (tl.get().playhead >= totalDuration(tl.get().data) - 0.01) tl.setPlayhead(0)
+    if (rate > 0 && tl.get().playhead >= totalDuration(tl.get().data) - 0.01) tl.setPlayhead(0)
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [playing])
+  }, [playing, rate])
 
   if (!current) return <div className="panel-body pad"><p className="muted">Open or upload a script first.</p></div>
   const total = totalDuration(data)

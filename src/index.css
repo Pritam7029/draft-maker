@@ -146,3 +146,23 @@ button.small { padding: 1px 8px; }
 .rf-mode { display: flex; gap: 4px; }
 .rf-pair { display: flex; gap: 8px; }
 .rf-pair label { flex: 1; }
+
+/* ---------- Timeline editing ---------- */
+.tl-bar .grp { display: inline-flex; gap: 2px; align-items: center; padding-right: 6px; border-right: 1px solid #262b36; }
+.tl-bar .grp:last-of-type { border-right: 0; }
+.tl-bar button { padding: 3px 8px; }
+.tl-head { display: flex; flex-direction: column; justify-content: space-between; }
+.trk-btns { display: flex; gap: 2px; }
+.trk-btns button { padding: 0 3px; font-size: 11px; background: none; border-color: transparent; }
+.trk-btns button.on { background: #3a2f12; }
+.tl-lane.locked { background: repeating-linear-gradient(45deg, transparent 0 8px, rgba(255,255,255,.03) 8px 16px); }
+.tl-lane.locked .tl-item { opacity: .6; cursor: not-allowed; }
+.tl-item.razor { cursor: crosshair; }
+.tl-item textarea { position: absolute; inset: 0; width: 100%; height: 100%; font-size: 11px; resize: none; z-index: 2; padding: 2px 4px; }
+.razor-line { position: absolute; top: 0; bottom: 0; width: 1px; background: #ffd54a; pointer-events: none; z-index: 2; }
+.tl-ctx { position: absolute; width: 170px; right: auto; z-index: 1000; }
+.tl-ctx button { text-align: left; }
+.tl-keys { width: 380px; font-size: 12px; gap: 4px; }
+.tl-keys div { display: flex; gap: 8px; }
+.tl-keys kbd { flex: 0 0 140px; font-family: inherit; color: #b8c4ff; }
+.timeline { position: relative; }
