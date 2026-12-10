@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { openProject } from './lib/route'
 import { parseScriptFile } from './lib/parse'
 import { cloud, store } from './lib/store'
-import type { Script } from './lib/types'
+import type { Member, Script } from './lib/types'
+import { Avatar, TeamPanel } from './Team'
 
 const ago = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
@@ -18,11 +19,33 @@ const snippet = (html: string) => new DOMParser().parseFromString(html, 'text/ht
 /** Projects homepage. A project = one script plus its footage and timeline. */
 export function Home({ signOut }: { signOut?: () => void }) {
   const [projects, setProjects] = useState<Script[] | null>(null)
+  const [members, setMembers] = useState<Member[]>([])
+  const [filter, setFilter] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { store.listScripts().then(setProjects).catch((e) => setErr(e.message)) }, [])
+  useEffect(() => {
+    store.listScripts().then(setProjects).catch((e) => setErr(e.message))
+    store.listMembers().then(setMembers).catch((e) => setErr(e.message))
+  }, [])
+
+  const saveMember = async (m: Member) => {
+    setMembers((xs) => (xs.some((x) => x.id === m.id) ? xs.map((x) => (x.id === m.id ? m : x)) : [...xs, m]))
+    try { await store.saveMember(m) } catch (e: any) { setErr(e.message ?? String(e)) }
+  }
+  const removeMember = async (m: Member) => {
+    if (!confirm(`Remove ${m.name} from the team? Their projects become unassigned.`)) return
+    try {
+      await store.deleteMember(m.id)
+      setMembers((xs) => xs.filter((x) => x.id !== m.id))
+      setProjects((xs) => xs && xs.map((p) => (p.assignee_id === m.id ? { ...p, assignee_id: null } : p)))
+      if (filter === m.id) setFilter(null)
+    } catch (e: any) { setErr(e.message ?? String(e)) }
+  }
+  const byId = Object.fromEntries(members.map((m) => [m.id, m]))
+  const counts: Record<string, number> = {}
+  for (const p of projects ?? []) if (p.status !== 'done' && p.assignee_id) counts[p.assignee_id] = (counts[p.assignee_id] ?? 0) + 1
 
   const create = async (file?: File) => {
     setBusy(true); setErr('')
@@ -31,7 +54,7 @@ export function Home({ signOut }: { signOut?: () => void }) {
       let title = 'Untitled project', html = '<p></p>'
       if (file) { html = await parseScriptFile(file); title = file.name.replace(/\.[^.]+$/, '') }
       else { const n = prompt('Project name', title); if (n === null) return; title = n.trim() || title }
-      const s: Script = { id: crypto.randomUUID(), title, html, status: 'in_progress', created_at: t, updated_at: t }
+      const s: Script = { id: crypto.randomUUID(), title, html, status: 'in_progress', assignee_id: filter, created_at: t, updated_at: t }
       await store.saveScript(s, file)
       openProject(s.id)
     } catch (e: any) { setErr(e.message ?? String(e)) }
@@ -50,8 +73,9 @@ export function Home({ signOut }: { signOut?: () => void }) {
     catch (e: any) { setErr(e.message ?? String(e)) }
   }
 
-  const running = projects?.filter((p) => p.status !== 'done') ?? []
-  const done = projects?.filter((p) => p.status === 'done') ?? []
+  const shown = (projects ?? []).filter((p) => !filter || p.assignee_id === filter)
+  const running = shown.filter((p) => p.status !== 'done')
+  const done = shown.filter((p) => p.status === 'done')
 
   const Card = ({ p }: { p: Script }) => (
     <div className="proj" onClick={() => openProject(p.id)}>
@@ -61,7 +85,14 @@ export function Home({ signOut }: { signOut?: () => void }) {
       </div>
       <p className="muted proj-snip">{snippet(p.html) || 'Empty script'}</p>
       <div className="proj-foot" onClick={(e) => e.stopPropagation()}>
-        <span className="muted small">Edited {ago(p.updated_at)}</span>
+        <label className="assignee" title="Assign to a team member">
+          {p.assignee_id && byId[p.assignee_id] ? <Avatar m={byId[p.assignee_id]} size={20} /> : <span className="avatar empty-av" style={{ width: 20, height: 20 }}>+</span>}
+          <select value={p.assignee_id ?? ''} onChange={(e) => save({ ...p, assignee_id: e.target.value || null })}>
+            <option value="">Unassigned</option>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+        <span className="muted small">{ago(p.updated_at)}</span>
         <span className="spacer" />
         <button onClick={() => rename(p)}>Rename</button>
         {p.status === 'done'
@@ -88,7 +119,9 @@ export function Home({ signOut }: { signOut?: () => void }) {
         {signOut && <button onClick={signOut}>Sign out</button>}
       </header>
       {err && <div className="err bar">{err}</div>}
+      <div className="home-wrap">
       <div className="home-body">
+        {filter && byId[filter] && <div className="filter-bar">Showing projects for <strong>{byId[filter].name}</strong> <button className="ghost" onClick={() => setFilter(null)}>Show all</button></div>}
         {projects === null ? <p className="muted">Loading projects…</p> : projects.length === 0 ? (
           <div className="empty" onClick={() => fileInput.current?.click()}>
             <p>No projects yet. Drop a script here or click to start one.</p>
@@ -106,6 +139,8 @@ export function Home({ signOut }: { signOut?: () => void }) {
               : <p className="muted">No finished projects yet. Mark one done from its card or the editor.</p>}
           </section>
         </>)}
+      </div>
+      <TeamPanel members={members} counts={counts} filter={filter} setFilter={setFilter} onSave={saveMember} onDelete={removeMember} />
       </div>
     </div>
   )
