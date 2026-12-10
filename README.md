@@ -30,3 +30,9 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## AI assistant (chat panel)
+- Netlify function `netlify/functions/chat.mts` (route `/api/chat`) calls Claude (`claude-opus-5-5`) server-side and streams NDJSON back. It can pin comments onto the open script via an `add_comment` tool.
+- Set `ANTHROPIC_API_KEY` in Netlify: Site configuration → Environment variables. Get a key at https://platform.claude.com (Settings → API keys).
+- "Train" in the chat panel: channel style notes + reference scripts (saved in the browser for now). `retrieveReferences()` in the function is the hook for the Phase 2 reference-video index.
+- Local dev: `netlify dev` (plain `vite` has no `/api/chat`).
