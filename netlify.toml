@@ -1,0 +1,8 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  VITE_SUPABASE_URL = "https://iemshfpfncitotmujnus.supabase.co"
+  VITE_SUPABASE_ANON_KEY = "sb_publishable_xUk9qX0QqHrtP-rGu9B__w_w85U8Fgl"
