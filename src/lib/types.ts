@@ -3,6 +3,8 @@ export interface Script {
   title: string
   html: string
   file_path?: string | null
+  /** Project status shown on the homepage. Missing = in progress. */
+  status?: 'in_progress' | 'done'
   created_at: string
   updated_at: string
 }

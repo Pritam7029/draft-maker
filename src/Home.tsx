@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react'
+import { openProject } from './lib/route'
+import { parseScriptFile } from './lib/parse'
+import { cloud, store } from './lib/store'
+import type { Script } from './lib/types'
+
+const ago = (iso: string) => {
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m} min ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h} h ago`
+  const d = Math.round(h / 24)
+  return d < 30 ? `${d} d ago` : new Date(iso).toLocaleDateString()
+}
+const snippet = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim().slice(0, 140) ?? ''
+
+/** Projects homepage. A project = one script plus its footage and timeline. */
+export function Home({ signOut }: { signOut?: () => void }) {
+  const [projects, setProjects] = useState<Script[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { store.listScripts().then(setProjects).catch((e) => setErr(e.message)) }, [])
+
+  const create = async (file?: File) => {
+    setBusy(true); setErr('')
+    try {
+      const t = new Date().toISOString()
+      let title = 'Untitled project', html = '<p></p>'
+      if (file) { html = await parseScriptFile(file); title = file.name.replace(/\.[^.]+$/, '') }
+      else { const n = prompt('Project name', title); if (n === null) return; title = n.trim() || title }
+      const s: Script = { id: crypto.randomUUID(), title, html, status: 'in_progress', created_at: t, updated_at: t }
+      await store.saveScript(s, file)
+      openProject(s.id)
+    } catch (e: any) { setErr(e.message ?? String(e)) }
+    finally { setBusy(false) }
+  }
+
+  const save = async (s: Script) => {
+    setProjects((xs) => xs && xs.map((x) => (x.id === s.id ? s : x)))
+    try { await store.saveScript(s) } catch (e: any) { setErr(e.message ?? String(e)) }
+  }
+  const rename = (p: Script) => { const n = prompt('Rename project', p.title); if (n?.trim()) save({ ...p, title: n.trim() }) }
+  const setStatus = (p: Script, status: Script['status']) => save({ ...p, status })
+  const remove = async (p: Script) => {
+    if (!confirm(`Delete "${p.title}" with its script, comments, footage list and timeline?`)) return
+    try { await store.deleteScript(p.id); setProjects((xs) => xs && xs.filter((x) => x.id !== p.id)) }
+    catch (e: any) { setErr(e.message ?? String(e)) }
+  }
+
+  const running = projects?.filter((p) => p.status !== 'done') ?? []
+  const done = projects?.filter((p) => p.status === 'done') ?? []
+
+  const Card = ({ p }: { p: Script }) => (
+    <div className="proj" onClick={() => openProject(p.id)}>
+      <div className="proj-top">
+        <strong>{p.title}</strong>
+        <span className={'badge' + (p.status === 'done' ? ' done' : '')}>{p.status === 'done' ? 'Done' : 'In progress'}</span>
+      </div>
+      <p className="muted proj-snip">{snippet(p.html) || 'Empty script'}</p>
+      <div className="proj-foot" onClick={(e) => e.stopPropagation()}>
+        <span className="muted small">Edited {ago(p.updated_at)}</span>
+        <span className="spacer" />
+        <button onClick={() => rename(p)}>Rename</button>
+        {p.status === 'done'
+          ? <button onClick={() => setStatus(p, 'in_progress')}>↺ Reopen</button>
+          : <button onClick={() => setStatus(p, 'done')}>✓ Done</button>}
+        <button onClick={() => remove(p)} title="Delete">🗑</button>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="app home"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); create(f) } }}>
+      <header>
+        <strong>Draft Maker</strong>
+        <span className="muted">Projects</span>
+        <span className="spacer" />
+        <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : '⬆ New from script'}</button>
+        <button onClick={() => create()} disabled={busy}>+ Blank project</button>
+        <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) create(f); e.target.value = '' }} />
+        {!cloud && <span className="muted">Local mode</span>}
+        {signOut && <button onClick={signOut}>Sign out</button>}
+      </header>
+      {err && <div className="err bar">{err}</div>}
+      <div className="home-body">
+        {projects === null ? <p className="muted">Loading projects…</p> : projects.length === 0 ? (
+          <div className="empty" onClick={() => fileInput.current?.click()}>
+            <p>No projects yet. Drop a script here or click to start one.</p>
+            <p className="muted">DOCX, PDF or TXT</p>
+          </div>
+        ) : (<>
+          <section>
+            <h2>In progress <span className="muted">{running.length}</span></h2>
+            {running.length ? <div className="proj-grid">{running.map((p) => <Card key={p.id} p={p} />)}</div>
+              : <p className="muted">Nothing in progress.</p>}
+          </section>
+          <section>
+            <h2>Done <span className="muted">{done.length}</span></h2>
+            {done.length ? <div className="proj-grid">{done.map((p) => <Card key={p.id} p={p} />)}</div>
+              : <p className="muted">No finished projects yet. Mark one done from its card or the editor.</p>}
+          </section>
+        </>)}
+      </div>
+    </div>
+  )
+}
