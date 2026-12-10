@@ -3,15 +3,17 @@ import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import {
   closeGaps, copyItems, edgesOf, editPoints, insertClip, insertScript, moveScript, moveVideo, pasteAt,
-  removeItems, rippleTrim, snap, splitAt, type ClipBoard,
+  removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
 } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
 import { isPlayerMounted } from './PlayerPanel'
-import { DND_REF, ensureRefClip, type Ref } from '../refs/store'
-import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLScript } from '../timeline/types'
+import { DND_REF, ensureRefClip, focusRef, refRange, type Ref } from '../refs/store'
+import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
 
-type Kind = 'v' | 's'
-type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, TLClip | TLScript> }
+type Kind = 'v' | 's' | 'r'
+type Item = TLClip | TLScript | TLRef
+type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item> }
+const listKey = (k: 'v' | 's' | 'r') => (k === 'v' ? 'video' : k === 's' ? 'script' : 'refs') as 'video' | 'script' | 'refs'
 type Menu = { x: number; y: number; t: number } | null
 const HEAD = 76 // px of track header
 let clipboard: ClipBoard | null = null
@@ -33,6 +35,7 @@ export function TimelinePanel() {
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
+  const downX = useRef(0)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const byId = new Map(data.clips.map((c) => [c.id, c]))
   const total = totalDuration(data)
@@ -96,6 +99,7 @@ export function TimelinePanel() {
             ...d,
             video: d.video.map((x) => { const o = drag.orig.get(x.id) as TLClip | undefined; return o ? { ...o, start: o.start + delta } : x }),
             script: d.script.map((x) => { const o = drag.orig.get(x.id) as TLScript | undefined; return o ? { ...o, start: o.start + delta } : x }),
+            refs: d.refs.map((x) => { const o = drag.orig.get(x.id) as TLRef | undefined; return o ? { ...o, start: o.start + delta } : x }),
           }
         }
         if (drag.kind === 'v') {
@@ -112,11 +116,12 @@ export function TimelinePanel() {
           }
           return { ...d, video: d.video.map((x) => (x.id === o.id ? n : x)) }
         }
-        const o = drag.orig.get(drag.id) as TLScript
-        let n: TLScript
+        const o = drag.orig.get(drag.id) as TLScript | TLRef
+        let n: TLScript | TLRef
         if (drag.mode === 'l') { const s = Math.min(Math.max(0, sn(o.start + dt)), o.start + o.dur - 0.3); n = { ...o, start: s, dur: o.dur + (o.start - s) } }
         else n = { ...o, dur: Math.max(0.3, sn(o.start + o.dur + dt) - o.start) }
-        return { ...d, script: d.script.map((x) => (x.id === o.id ? n : x)) }
+        const key = listKey(drag.kind) as 'script' | 'refs'
+        return { ...d, [key]: (d[key] as (TLScript | TLRef)[]).map((x) => (x.id === o.id ? n : x)) }
       })
     }
     const up = () => {
@@ -127,7 +132,9 @@ export function TimelinePanel() {
           const c = out.video.find((x) => x.id === id)
           if (c) { out = moveVideo(out, c); continue }
           const s = out.script.find((x) => x.id === id)
-          if (s) out = moveScript(out, s)
+          if (s) { out = moveScript(out, s); continue }
+          const r = out.refs.find((x) => x.id === id)
+          if (r) out = moveRef(out, r)
         }
         return out
       })
@@ -143,12 +150,12 @@ export function TimelinePanel() {
 
   /* ---------- helpers ---------- */
   const timeAt = (e: { clientX: number }, el: HTMLElement) => Math.max(0, (e.clientX - el.getBoundingClientRect().left) / pps)
-  const locked = (k: Kind) => (k === 'v' ? data.vLocked : data.sLocked)
-  const kindOf = (id: string): Kind | null => (data.video.some((x) => x.id === id) ? 'v' : data.script.some((x) => x.id === id) ? 's' : null)
+  const locked = (k: Kind) => (k === 'v' ? data.vLocked : k === 's' ? data.sLocked : data.rLocked)
+  const kindOf = (id: string): Kind | null => (data.video.some((x) => x.id === id) ? 'v' : data.script.some((x) => x.id === id) ? 's' : data.refs.some((x) => x.id === id) ? 'r' : null)
   const editable = (ids: Set<string>) => new Set([...ids].filter((id) => { const k = kindOf(id); return k && !locked(k) }))
   const focus = () => root.current?.focus({ preventScroll: true })
 
-  const onItemDown = (e: React.PointerEvent, kind: Kind, mode: Drag['mode'], item: TLClip | TLScript) => {
+  const onItemDown = (e: React.PointerEvent, kind: Kind, mode: Drag['mode'], item: Item) => {
     if (e.button !== 0) return
     e.stopPropagation(); e.preventDefault(); focus(); setMenu(null)
     if (tool === 'razor' && !locked(kind)) {
@@ -166,8 +173,8 @@ export function TimelinePanel() {
     if (!sel.has(item.id)) { next = new Set([item.id]); setSel(next) }
     if (locked(kind)) return
     const ids = mode === 'move' ? editable(next) : new Set([item.id])
-    const orig = new Map<string, TLClip | TLScript>()
-    for (const x of [...data.video, ...data.script]) if (ids.has(x.id)) orig.set(x.id, x)
+    const orig = new Map<string, Item>()
+    for (const x of [...data.video, ...data.script, ...data.refs]) if (ids.has(x.id)) orig.set(x.id, x)
     if (!orig.has(item.id)) return
     setDrag({ mode, kind, id: item.id, x0: e.clientX, orig })
   }
@@ -204,6 +211,7 @@ export function TimelinePanel() {
       const next = new Set(base)
       if (rowHit('.tl-lane.v')) d.video.forEach((c) => { if (clipEnd(c) > t0 && c.start < t1) next.add(c.id) })
       if (rowHit('.tl-lane.s')) d.script.forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
+      if (rowHit('.tl-lane.r')) d.refs.forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
       setSel(next)
     }
     const up = (ev: PointerEvent) => {
@@ -222,7 +230,7 @@ export function TimelinePanel() {
     split: () => {
       const ids = editable(sel)
       // nothing selected: cut every unlocked item under the playhead
-      const target = ids.size ? ids : new Set([...(data.vLocked ? [] : data.video), ...(data.sLocked ? [] : data.script)].map((x) => x.id))
+      const target = ids.size ? ids : new Set([...(data.vLocked ? [] : data.video), ...(data.sLocked ? [] : data.script), ...(data.rLocked ? [] : data.refs)].map((x) => x.id))
       tl.update((d) => splitAt(d, playhead, target))
     },
     del: (ripple: boolean) => { const ids = editable(sel); if (ids.size) { tl.update((d) => removeItems(d, ids, ripple)); setSel(new Set()) } },
@@ -230,7 +238,7 @@ export function TimelinePanel() {
     cut: () => { cmd.copy(); cmd.del(true) },
     paste: () => {
       if (!clipboard) return
-      const cb = { video: data.vLocked ? [] : clipboard.video, script: data.sLocked ? [] : clipboard.script }
+      const cb = { video: data.vLocked ? [] : clipboard.video, script: data.sLocked ? [] : clipboard.script, refs: data.rLocked ? [] : clipboard.refs ?? [] }
       let ids: string[] = []
       tl.update((d) => { const r = pasteAt(d, cb, playhead); ids = r.ids; return r.data })
       setSel(new Set(ids))
@@ -238,13 +246,13 @@ export function TimelinePanel() {
     duplicate: () => {
       const cb = copyItems(data, sel)
       if (!cb) return
-      const items = [...data.video, ...data.script].filter((x) => sel.has(x.id))
+      const items = [...data.video, ...data.script, ...data.refs].filter((x) => sel.has(x.id))
       const end = Math.max(...items.map((x) => x.start + ('dur' in x ? x.dur : x.out - x.in)))
       let ids: string[] = []
       tl.update((d) => { const r = pasteAt(d, cb, end); ids = r.ids; return r.data })
       setSel(new Set(ids))
     },
-    selectAll: () => setSel(new Set([...data.video, ...data.script].map((x) => x.id))),
+    selectAll: () => setSel(new Set([...data.video, ...data.script, ...data.refs].map((x) => x.id))),
     trim: (side: 'start' | 'end') => {
       if (data.vLocked) return
       let ph = playhead
@@ -321,24 +329,25 @@ export function TimelinePanel() {
     <button className={opts.on ? 'on' : ''} disabled={opts.off} title={title} onMouseDown={(e) => e.preventDefault()} onClick={() => { f(); focus() }}>{label}</button>
   )
 
-  const item = (kind: Kind, x: TLClip | TLScript) => {
-    const isV = kind === 'v'
-    const v = x as TLClip, s = x as TLScript
+  const item = (kind: Kind, x: Item) => {
+    const isV = kind === 'v', isR = kind === 'r'
+    const v = x as TLClip, s = x as TLScript, rf = x as TLRef
     const len = isV ? v.out - v.in : s.dur
     const c = isV ? byId.get(v.clipId) : undefined
-    const label = isV ? c?.name ?? 'missing clip' : s.text
+    const label = isV ? c?.name ?? 'missing clip' : isR ? (rf.tags.length ? rf.tags.map((t) => '#' + t).join(' ') : rf.title) : s.text
     return (
       <div key={x.id} className={`tl-item ${kind} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''}`}
         style={{ left: x.start * pps, width: Math.max(3, len * pps) }}
-        title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : s.text}
-        onPointerDown={(e) => onItemDown(e, kind, 'move', x)}
-        onDoubleClick={() => { if (!isV && !locked('s')) setEditing(x.id) }}
+        title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References` : s.text}
+        onPointerDown={(e) => { downX.current = e.clientX; onItemDown(e, kind, 'move', x) }}
+        onClick={(e) => { if (isR && tool === 'select' && Math.abs(e.clientX - downX.current) < 4 && !e.shiftKey && !e.ctrlKey && !e.metaKey) focusRef(rf.refId) }}
+        onDoubleClick={() => { if (kind === 's' && !locked('s')) setEditing(x.id) }}
         onContextMenu={(e) => {
           e.preventDefault(); e.stopPropagation()
           if (!sel.has(x.id)) setSel(new Set([x.id]))
           const lane = (e.currentTarget as HTMLElement).closest('.tl-lane') as HTMLElement
           const r = root.current!.getBoundingClientRect()
-          setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, t: timeAt(e, lane) })
+          setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 300)), t: timeAt(e, lane) })
         }}>
         {isV && c?.thumb && <img src={c.thumb} referrerPolicy="no-referrer" alt="" draggable={false} />}
         {editing === x.id ? (
@@ -351,6 +360,7 @@ export function TimelinePanel() {
       </div>
     )
   }
+
 
   return (
     <div ref={root} className="panel-body col timeline" tabIndex={0} onKeyDown={onKey} onClick={() => menu && setMenu(null)}>
@@ -465,6 +475,31 @@ export function TimelinePanel() {
               {data.script.length === 0 && <span className="tl-empty muted">Select script text and drag it here · double-click a block to edit its text</span>}
             </div>
           </div>
+          <div className="tl-row">
+            <div className="tl-head">
+              <span>Refs</span>
+              <span className="trk-btns">
+                <button className={data.rLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, rLocked: !d.rLocked }))}>L</button>
+              </span>
+            </div>
+            <div className={`tl-lane r ${dropHint === 'r' ? 'hint' : ''} ${data.rLocked ? 'locked' : ''}`}
+              onPointerDown={(e) => laneDown(e, e.currentTarget)}
+              onDragOver={(e) => { if (!data.rLocked && e.dataTransfer.types.includes(DND_REF)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('r') } }}
+              onDragLeave={() => setDropHint(null)}
+              onDrop={(e) => {
+                setDropHint(null)
+                const raw = e.dataTransfer.getData(DND_REF)
+                if (!raw) return
+                e.preventDefault(); e.stopPropagation()
+                const r: Ref = JSON.parse(raw)
+                const rg = refRange(r)
+                const t = snapOn ? snap(timeAt(e, e.currentTarget), edgesOf(data, undefined, playhead), 10 / pps) : timeAt(e, e.currentTarget)
+                tl.update((d) => insertRef(d, { refId: r.id, title: r.title, tags: r.tags, dur: Math.max(1, Math.min(60, rg.out - rg.in)) }, t))
+              }}>
+              {data.refs.map((r) => item('r', r))}
+              {data.refs.length === 0 && <span className="tl-empty muted">Drag references here · click a block to open it in References</span>}
+            </div>
+          </div>
           <div className="tl-playhead" style={{ left: HEAD + playhead * pps }} />
           {box && <div className="marquee" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         </div>
@@ -494,6 +529,7 @@ function ShortcutHelp() {
     ['← → (Shift)', 'Step 1 frame (1 s)'], ['↑ ↓', 'Previous / next edit'], ['Home / End', 'Start / end'],
     ['S', 'Snapping on/off'], ['= / - / \\', 'Zoom in / out / fit (Ctrl+wheel)'],
     ['Drag edges', 'Trim · drag body to move · double-click script to edit · right-click for menu'],
+    ['Click a ref block', 'Open and play it in References'],
   ]
   return (
     <div className="menu">
@@ -522,9 +558,9 @@ function ExportMenu({ title, onClose }: { title: string; onClose: () => void }) 
         <input value={root} placeholder="Leave empty to relink in Premiere" onChange={(e) => setRoot(e.target.value)}
           onBlur={() => tl.update((d) => ({ ...d, mediaRoot: root.trim() }))} />
       </label>
-      <button className="primary" disabled={!data.video.length && !data.script.length}
+      <button className="primary" disabled={!data.video.length && !data.script.length && !data.refs.length}
         onClick={() => { tl.update((d) => ({ ...d, mediaRoot: root.trim() })); download(`${safe}.xml`, toFcpXml({ ...tl.get().data, mediaRoot: root.trim() }, title)) }}>
-        Premiere Pro XML (clips + script markers)
+        Premiere Pro XML (clips, script + reference markers)
       </button>
       <button disabled={!data.script.length} onClick={() => download(`${safe}.srt`, toSrt(data), 'text/plain')}>Script as captions (.srt)</button>
       <p className="muted small">In Premiere: File → Import the .xml. If media shows offline, right-click → Link Media and point at your footage folder.</p>

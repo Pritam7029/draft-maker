@@ -35,25 +35,29 @@ export interface FootageSource {
 export interface TLClip { id: string; clipId: string; start: number; in: number; out: number }
 /** A script passage placed on the script track. */
 export interface TLScript { id: string; text: string; start: number; dur: number }
+/** A reference placed on the reference track (title/tags copied so export works offline). */
+export interface TLRef { id: string; refId: string; title: string; tags: string[]; start: number; dur: number }
 
 export interface TimelineData {
   sources: FootageSource[]
   clips: Clip[]
   video: TLClip[]
   script: TLScript[]
+  refs: TLRef[]
   fps: number
   mediaRoot: string // local folder where the same files live, for Premiere relinking
   vLocked?: boolean
   sLocked?: boolean
+  rLocked?: boolean
   vMuted?: boolean
 }
 
-export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], fps: 25, mediaRoot: '' })
+export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], refs: [], fps: 25, mediaRoot: '' })
 
 export const clipLen = (c: TLClip) => c.out - c.in
 export const clipEnd = (c: TLClip) => c.start + c.out - c.in
 export const totalDuration = (d: TimelineData) =>
-  Math.max(0, ...d.video.map(clipEnd), ...d.script.map((s) => s.start + s.dur))
+  Math.max(0, ...d.video.map(clipEnd), ...d.script.map((s) => s.start + s.dur), ...(d.refs ?? []).map((s) => s.start + s.dur))
 
 /** Drag payload MIME types. */
 export const DND_CLIP = 'application/x-draft-clip'

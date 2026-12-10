@@ -50,6 +50,9 @@ export function toFcpXml(d: TimelineData, name: string): string {
     `<clipitem id="a${t}-${x.i}">${common(x)}<file id="file-${x.c.id}"/><sourcetrack><mediatype>audio</mediatype><trackindex>${t}</trackindex></sourcetrack>${links(x.i)}</clipitem>`).join('\n')
   const markers = [...d.script].sort((a, b) => a.start - b.start).map((s, i) =>
     `<marker><name>${esc(`Script ${i + 1}: ${s.text.slice(0, 60)}`)}</name><comment>${esc(s.text)}</comment><in>${f(s.start)}</in><out>${f(s.start + s.dur)}</out></marker>`).join('\n')
+  // Reference blocks become markers named by their tags only
+  const refMarkers = [...(d.refs ?? [])].sort((a, b) => a.start - b.start).map((r) =>
+    `<marker><name>${esc(r.tags.length ? r.tags.map((t) => '#' + t).join(' ') : r.title)}</name><comment></comment><in>${f(r.start)}</in><out>${f(r.start + r.dur)}</out></marker>`).join('\n')
   const dur = f(totalDuration(d))
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE xmeml>
@@ -78,6 +81,7 @@ ${aTrack(2)}
 </audio>
 </media>
 ${markers}
+${refMarkers}
 </sequence>
 </xmeml>
 `

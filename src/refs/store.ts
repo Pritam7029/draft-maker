@@ -27,8 +27,8 @@ const TABLE = 'reference_clips'
 const BUCKET = 'references'
 const LS = 'draftmaker:refs'
 
-type State = { refs: Ref[]; loaded: boolean; error: string }
-let state: State = { refs: [], loaded: false, error: '' }
+type State = { refs: Ref[]; loaded: boolean; error: string; focus: { id: string; n: number } | null }
+let state: State = { refs: [], loaded: false, error: '', focus: null }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
@@ -48,6 +48,12 @@ export function loadRefs(force = false) {
     } catch (e) { set({ loaded: true, error: (e as Error).message }) }
   })()
   return loading
+}
+
+/** Open a reference in the References panel (e.g. when its block on the timeline is clicked). */
+export function focusRef(id: string) {
+  set({ focus: { id, n: (state.focus?.n ?? 0) + 1 } })
+  window.dispatchEvent(new CustomEvent('draftmaker:show-panel', { detail: 'refs' }))
 }
 
 export function useRefs() {
