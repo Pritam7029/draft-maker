@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
+import type { DockviewApi } from 'dockview-react'
 import { Auth } from './Auth'
-import { ScriptEditor } from './ScriptEditor'
+import { DockLayout, PanelsMenu } from './DockLayout'
 import { parseScriptFile } from './lib/parse'
 import { cloud, store, supabase } from './lib/store'
 import type { Script } from './lib/types'
+import { AppContext, type AppState, type ScriptApi } from './state/AppContext'
 
 const requireLogin = import.meta.env.VITE_REQUIRE_LOGIN === 'true'
 
@@ -30,7 +32,9 @@ function Workspace({ session }: { session: Session | null }) {
   const [current, setCurrent] = useState<Script | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [dock, setDock] = useState<DockviewApi | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const scriptApi = useRef<ScriptApi | null>(null)
 
   useEffect(() => {
     store.listScripts().then((s) => { setScripts(s); setCurrent(s[0] ?? null) }).catch((e) => setErr(e.message))
@@ -54,13 +58,7 @@ function Workspace({ session }: { session: Session | null }) {
     await store.saveScript(s); setScripts((xs) => [s, ...xs]); setCurrent(s)
   }
 
-  const onSaved = (s: Script) => setScripts((xs) => xs.map((x) => (x.id === s.id ? s : x)))
-
-  const rename = async (title: string) => {
-    if (!current) return
-    const s = { ...current, title }
-    setCurrent(s); onSaved(s); await store.saveScript(s)
-  }
+  const onScriptSaved = (s: Script) => setScripts((xs) => xs.map((x) => (x.id === s.id ? s : x)))
 
   const remove = async () => {
     if (!current || !confirm(`Delete "${current.title}" and its comments?`)) return
@@ -69,49 +67,35 @@ function Workspace({ session }: { session: Session | null }) {
     setScripts(rest); setCurrent(rest[0] ?? null)
   }
 
+  const ctx: AppState = useMemo(() => ({
+    current, setCurrent, onScriptSaved, scriptApi,
+    openUpload: () => fileInput.current?.click(),
+  }), [current])
+
   return (
-    <div className="app"
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) upload(f) }}>
-      <header>
-        <strong>Draft Maker</strong>
-        <select value={current?.id ?? ''} onChange={(e) => setCurrent(scripts.find((s) => s.id === e.target.value) ?? null)}>
-          {scripts.length === 0 && <option value="">No scripts yet</option>}
-          {scripts.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
-        </select>
-        <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : '⬆ Upload script'}</button>
-        <button onClick={newBlank}>New blank</button>
-        {current && <button onClick={remove}>Delete</button>}
-        <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
-        <span className="spacer" />
-        {!cloud && <span className="muted">Local mode</span>}
-        {supabase && session && <button onClick={() => supabase!.auth.signOut()}>Sign out</button>}
-      </header>
-      {err && <div className="err bar">{err}</div>}
-      <main>
-        <section className="left">
-          {current ? (
-            <>
-              <input className="title" value={current.title} onChange={(e) => rename(e.target.value)} />
-              <ScriptEditor key={current.id} script={current} onSaved={onSaved} />
-            </>
-          ) : (
-            <div className="empty" onClick={() => fileInput.current?.click()}>
-              <p>Drop a script here or click to upload</p>
-              <p className="muted">DOCX, PDF or TXT</p>
-            </div>
-          )}
-        </section>
-        <section className="right">
-          <div className="placeholder">
-            <h3>Footage</h3><p className="muted">Google Drive clips will show here (next phase).</p>
-          </div>
-          <div className="placeholder timeline">
-            <h3>Timeline</h3><p className="muted">A-roll timeline (next phase).</p>
-          </div>
-        </section>
-      </main>
-    </div>
+    <AppContext.Provider value={ctx}>
+      <div className="app"
+        onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }}
+        onDrop={(e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); upload(f) } }}>
+        <header>
+          <strong>Draft Maker</strong>
+          <select value={current?.id ?? ''} onChange={(e) => setCurrent(scripts.find((s) => s.id === e.target.value) ?? null)}>
+            {scripts.length === 0 && <option value="">No scripts yet</option>}
+            {scripts.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+          </select>
+          <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : '⬆ Upload script'}</button>
+          <button onClick={newBlank}>New blank</button>
+          {current && <button onClick={remove}>Delete</button>}
+          <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
+          <span className="spacer" />
+          <PanelsMenu api={dock} />
+          {!cloud && <span className="muted">Local mode</span>}
+          {supabase && session && <button onClick={() => supabase!.auth.signOut()}>Sign out</button>}
+        </header>
+        {err && <div className="err bar">{err}</div>}
+        <main><DockLayout onApi={setDock} /></main>
+      </div>
+    </AppContext.Provider>
   )
 }

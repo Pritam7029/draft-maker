@@ -16,6 +16,7 @@
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
+    "dockview-react": "^8.11.1",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

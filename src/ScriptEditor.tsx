@@ -5,6 +5,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { CommentMark } from './lib/commentMark'
 import { store } from './lib/store'
 import type { Comment, Script } from './lib/types'
+import { useApp } from './state/AppContext'
 
 const now = () => new Date().toISOString()
 
@@ -14,6 +15,9 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   const [draft, setDraft] = useState('')
   const [pendingQuote, setPendingQuote] = useState<string | null>(null)
   const [showResolved, setShowResolved] = useState(false)
+  const [showComments, setShowComments] = useState(() => localStorage.getItem('draftmaker:comments') !== 'hidden')
+  const toggleComments = () => setShowComments((v) => { localStorage.setItem('draftmaker:comments', v ? 'hidden' : 'shown'); return !v })
+  const { scriptApi } = useApp()
   const [saving, setSaving] = useState<'saved' | 'saving' | 'error'>('saved')
   const saveTimer = useRef<number | undefined>(undefined)
   const scriptRef = useRef(script)
@@ -61,6 +65,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
 
   const startComment = () => {
     if (!editor) return
+    setShowComments(true)
     const { from, to } = editor.state.selection
     setPendingQuote(editor.state.doc.textBetween(from, to, ' '))
     setDraft('')
@@ -101,6 +106,34 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     setComments((cs) => cs.filter((x) => x.id !== id))
   }
 
+  // Expose the script to other panels (AI chat etc.)
+  useEffect(() => {
+    if (!editor) return
+    scriptApi.current = {
+      getText: () => editor.getText(),
+      addComment: async (quote, body, author) => {
+        let range: { from: number; to: number } | null = null
+        editor.state.doc.descendants((node, pos) => {
+          if (range || !node.isText || !node.text) return !range
+          const i = node.text.indexOf(quote)
+          if (i >= 0) range = { from: pos + i, to: pos + i + quote.length }
+          return true
+        })
+        if (!range) return false
+        const r = range as { from: number; to: number }
+        const id = crypto.randomUUID()
+        const c: Comment = { id, script_id: script.id, quote, body, author, resolved: false, replies: [], created_at: now() }
+        await store.saveComment(c)
+        editor.chain().setTextSelection(r).setMark('comment', { commentId: id }).run()
+        setComments((cs) => [...cs, c])
+        setShowComments(true)
+        setActive(id)
+        return true
+      },
+    }
+    return () => { scriptApi.current = null }
+  }, [editor, script.id])
+
   // Highlight the active comment's range in the doc
   useEffect(() => {
     const root = editor?.view.dom
@@ -135,12 +168,15 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
           {b('↷', () => editor.chain().focus().redo().run(), false)}
           <span className="spacer" />
           <button className="primary" disabled={!hasSelection} onMouseDown={(e) => { e.preventDefault(); startComment() }}>💬 Comment</button>
+          <button className={showComments ? 'on' : ''} title="Show/hide comments" onClick={toggleComments}>
+            💬 {comments.filter((c) => !c.resolved).length}
+          </button>
           <span className={`save ${saving}`}>{saving === 'saving' ? 'Saving…' : saving === 'error' ? 'Save failed' : 'Saved'}</span>
         </div>
         <EditorContent editor={editor} className="doc" />
       </div>
 
-      <aside className="comments">
+      {showComments && <aside className="comments">
         <div className="comments-head">
           <strong>Comments</strong>
           <label><input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> resolved</label>
@@ -163,7 +199,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
             editor.view.dom.querySelector(`[data-comment-id="${c.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
           }} onUpdate={update} onDelete={() => deleteComment(c.id)} />
         ))}
-      </aside>
+      </aside>}
     </div>
   )
 }
@@ -180,7 +216,7 @@ function CommentCard({ c, active, onFocus, onUpdate, onDelete }: {
   return (
     <div className={`card ${active ? 'active' : ''} ${c.resolved ? 'resolved' : ''}`} onClick={onFocus}>
       <blockquote>{c.quote}</blockquote>
-      <p>{c.body}</p>
+      <p>{c.author && <strong>{c.author}: </strong>}{c.body}</p>
       <time>{new Date(c.created_at).toLocaleString()}</time>
       {c.replies.map((r) => (
         <div key={r.id} className="reply"><p>{r.body}</p><time>{new Date(r.created_at).toLocaleString()}</time></div>
