@@ -16,6 +16,10 @@ export function ReferencesPanel() {
   const [sel, setSel] = useState<string | null>(null)
   const [editing, setEditing] = useState<Ref | 'new' | null>(null)
   const search = useRef<HTMLInputElement>(null)
+  // 'cards' = thumbnails list, 'times' = compact timestamp list; listHidden collapses tags + list (preview only)
+  const [view, setView] = useState<'cards' | 'times'>(() => (localStorage.getItem('draftmaker:refview') as 'times') || 'cards')
+  const [listHidden, setListHidden] = useState(false)
+  const setViewP = (v: 'cards' | 'times') => { setView(v); localStorage.setItem('draftmaker:refview', v) }
 
   const active = q.trim() !== '' || tags.length > 0
   const shown = useMemo(() => filterRefs(refs, q, tags), [refs, q, tags])
@@ -47,7 +51,15 @@ export function ReferencesPanel() {
         {(q || tags.length > 0) && <button title="Clear (Esc)" onClick={() => { setQ(''); setTags([]) }}>✕</button>}
         <button className="primary" onClick={() => setEditing('new')}>+ Add</button>
       </div>
-      {allTags.length > 0 && (
+      <div className="rf-views">
+        <div className="seg">
+          <button className={view === 'cards' ? 'on' : ''} onClick={() => { setViewP('cards'); setListHidden(false) }}>List</button>
+          <button className={view === 'times' ? 'on' : ''} onClick={() => { setViewP('times'); setListHidden(false) }}>Timestamps</button>
+        </div>
+        <span className="spacer" />
+        <button className="ghost small" onClick={() => setListHidden(!listHidden)}>{listHidden ? 'Show list' : 'Hide list'}</button>
+      </div>
+      {!listHidden && view === 'cards' && allTags.length > 0 && (
         <div className={`rf-tags ${active ? '' : 'big'}`}>
           {allTags.map(([t, n]) => (
             <button key={t} className={`rf-tag ${tags.includes(t) ? 'on' : ''}`} onClick={() => toggleTag(t)}>#{t} <span className="muted">{n}</span></button>
@@ -55,7 +67,20 @@ export function ReferencesPanel() {
         </div>
       )}
       {current && <RefPreview key={current.id} r={current} onEdit={() => setEditing(current)} onClose={() => setSel(null)} onTag={toggleTag} />}
-      <div className={`rf-list ${active ? '' : 'idle'}`}>
+      {!listHidden && view === 'times' && (
+        <div className="rf-list rf-times">
+          {shown.length === 0 && <p className="muted small pad">{refs.length ? 'Nothing matches.' : 'No references yet.'}</p>}
+          {shown.map((r) => (
+            <div key={r.id} className={`rf-time ${r.id === sel ? 'sel' : ''}`} onClick={() => setSel(r.id === sel ? null : r.id)}
+              draggable={canTimeline(r)} onDragStart={(e) => canTimeline(r) && dragRef(e, r)}>
+              <span className="tc">{fmtClock(r.start_sec)}{r.end_sec ? `–${fmtClock(r.end_sec)}` : ''}</span>
+              <span className="nm">{r.title}</span>
+              {r.tags[0] && <span className="muted small">#{r.tags[0]}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+      {!listHidden && view === 'cards' && <div className={`rf-list ${active ? '' : 'idle'}`}>
         {error && <div className="err small">{error} <button className="small" onClick={() => loadRefs(true)}>Retry</button></div>}
         {!loaded && <p className="muted small">Loading…</p>}
         {loaded && refs.length === 0 && <p className="muted small pad">No references yet. Click <b>+ Add</b> to upload a clip or paste a YouTube / Drive link.</p>}
@@ -66,7 +91,7 @@ export function ReferencesPanel() {
             {items.map((r) => <RefRow key={r.id} r={r} sel={r.id === sel} onClick={() => setSel(r.id === sel ? null : r.id)} />)}
           </section>
         ))}
-      </div>
+      </div>}
     </div>
   )
 }

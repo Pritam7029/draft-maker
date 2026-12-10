@@ -32,6 +32,8 @@ export function TimelinePanel() {
   const [dropHint, setDropHint] = useState<Kind | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const byId = new Map(data.clips.map((c) => [c.id, c]))
   const total = totalDuration(data)
   const [viewW, setViewW] = useState(800)
@@ -178,6 +180,41 @@ export function TimelinePanel() {
     window.addEventListener('pointerup', () => window.removeEventListener('pointermove', mv), { once: true })
   }
 
+  /** Empty lane: click = move playhead, drag = marquee-select (Shift/Ctrl adds to the selection). */
+  const laneDown = (e: React.PointerEvent, lane: HTMLElement) => {
+    if (e.button !== 0) return
+    focus(); setMenu(null)
+    const ir = inner.current!.getBoundingClientRect()
+    const x0 = e.clientX - ir.left, y0 = e.clientY - ir.top
+    const base = e.shiftKey || e.ctrlKey || e.metaKey ? new Set(sel) : new Set<string>()
+    let moved = false
+    const mv = (ev: PointerEvent) => {
+      const r = inner.current!.getBoundingClientRect()
+      const x1 = ev.clientX - r.left, y1 = ev.clientY - r.top
+      if (!moved && Math.hypot(x1 - x0, y1 - y0) < 5) return
+      moved = true
+      setBox({ x0, y0, x1, y1 })
+      const t0 = (Math.min(x0, x1) - HEAD) / pps, t1 = (Math.max(x0, x1) - HEAD) / pps
+      const top = Math.min(y0, y1), bot = Math.max(y0, y1)
+      const rowHit = (cls: string) => {
+        const l = inner.current!.querySelector(cls)?.getBoundingClientRect()
+        return !!l && bot >= l.top - r.top && top <= l.bottom - r.top
+      }
+      const d = tl.get().data
+      const next = new Set(base)
+      if (rowHit('.tl-lane.v')) d.video.forEach((c) => { if (clipEnd(c) > t0 && c.start < t1) next.add(c.id) })
+      if (rowHit('.tl-lane.s')) d.script.forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
+      setSel(next)
+    }
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', mv)
+      setBox(null)
+      if (!moved) { if (!base.size) setSel(new Set()); tl.setPlayhead(timeAt(ev, lane)) }
+    }
+    window.addEventListener('pointermove', mv)
+    window.addEventListener('pointerup', up, { once: true })
+  }
+
   /* ---------- commands ---------- */
   const cmd = {
     undo: () => { tl.undo(); setSel(new Set()) },
@@ -319,8 +356,8 @@ export function TimelinePanel() {
     <div ref={root} className="panel-body col timeline" tabIndex={0} onKeyDown={onKey} onClick={() => menu && setMenu(null)}>
       <div className="tl-bar">
         <div className="grp">
-          {B('↖', 'Select tool (V)', () => setTool('select'), { on: tool === 'select' })}
-          {B('✂', 'Razor tool (C): click a clip to cut it', () => setTool('razor'), { on: tool === 'razor' })}
+          {B('Select', 'Select tool (V): click, Shift-click or drag a box to select several', () => setTool('select'), { on: tool === 'select' })}
+          {B('Razor', 'Razor tool (C): click a clip to cut it', () => setTool('razor'), { on: tool === 'razor' })}
         </div>
         <div className="grp">
           {B('↶', 'Undo (Ctrl+Z)', cmd.undo, { off: !canUndo })}
@@ -331,13 +368,14 @@ export function TimelinePanel() {
           <button className="primary" onMouseDown={(e) => e.preventDefault()} onClick={() => { tl.setPlaying(!playing); focus() }} title="Play / pause (Space, J K L)">{playing ? '⏸' : '▶'}</button>
           {B('⏭', 'Next edit (↓)', () => cmd.jump(1))}
           <span className="tl-time">{fmtTime(playhead)} / {fmtTime(total)}{playing && rate !== 1 ? ` · ${rate}×` : ''}</span>
+          {sel.size > 1 && <span className="sel-count">{sel.size} selected</span>}
         </div>
         <div className="grp">
           {B('Cut at playhead', 'Split selected clips (or everything) at the playhead (Ctrl+K)', cmd.split)}
           {B('Copy', 'Copy (Ctrl+C)', cmd.copy, { off: !hasSel })}
           {B('Paste', 'Paste at playhead (Ctrl+V)', cmd.paste, { off: !clipboard })}
           {B('Duplicate', 'Duplicate after selection (Ctrl+D)', cmd.duplicate, { off: !hasSel })}
-          {B('🗑', 'Delete, leave gap (Del)', () => cmd.del(false), { off: !hasSel })}
+          {B('Delete', 'Delete, leave gap (Del)', () => cmd.del(false), { off: !hasSel })}
           {B('Ripple delete', 'Delete and close the gap (Shift+Del)', () => cmd.del(true), { off: !hasSel })}
           {B('Close gaps', 'Remove all gaps', () => tl.update(closeGaps))}
         </div>
@@ -347,14 +385,14 @@ export function TimelinePanel() {
         </div>
         <span className="spacer" />
         <div className="grp">
-          {B('🧲', 'Snapping (S)', () => setSnapOn(!snapOn), { on: snapOn })}
+          {B('Snap', 'Snapping (S)', () => setSnapOn(!snapOn), { on: snapOn })}
           {B('−', 'Zoom out (-)', () => cmd.zoom(0.8))}
           <input type="range" min={1} max={300} value={pps} onChange={(e) => setPps(Number(e.target.value))} title="Zoom (Ctrl+wheel)" />
           {B('+', 'Zoom in (=)', () => cmd.zoom(1.25))}
           {B('Fit', 'Zoom to fit (\\)', cmd.fit)}
         </div>
         <div className="menu">
-          <button onClick={() => setShowExport(!showExport)}>⬇ Export</button>
+          <button onClick={() => setShowExport(!showExport)}>Export</button>
           {showExport && <ExportMenu title={current.title} onClose={() => setShowExport(false)} />}
         </div>
         <ShortcutHelp />
@@ -363,7 +401,7 @@ export function TimelinePanel() {
         if (!e.ctrlKey && !e.metaKey) return
         e.preventDefault(); cmd.zoom(e.deltaY < 0 ? 1.15 : 0.87)
       }}>
-        <div className="tl-inner" style={{ width: width + HEAD }}>
+        <div className="tl-inner" ref={inner} style={{ width: width + HEAD }}>
           <div className="tl-row tl-ruler">
             <div className="tl-head" />
             <div className="tl-lane" onPointerDown={(e) => scrubFrom(e, e.currentTarget)}>
@@ -374,12 +412,12 @@ export function TimelinePanel() {
             <div className="tl-head">
               <span>A-roll</span>
               <span className="trk-btns">
-                <button className={data.vMuted ? 'on' : ''} title="Mute audio" onClick={() => tl.update((d) => ({ ...d, vMuted: !d.vMuted }))}>{data.vMuted ? '🔇' : '🔊'}</button>
-                <button className={data.vLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, vLocked: !d.vLocked }))}>{data.vLocked ? '🔒' : '🔓'}</button>
+                <button className={data.vMuted ? 'on' : ''} title="Mute audio" onClick={() => tl.update((d) => ({ ...d, vMuted: !d.vMuted }))}>M</button>
+                <button className={data.vLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, vLocked: !d.vLocked }))}>L</button>
               </span>
             </div>
             <div className={`tl-lane v ${dropHint === 'v' ? 'hint' : ''} ${data.vLocked ? 'locked' : ''}`}
-              onPointerDown={(e) => { setSel(new Set()); scrubFrom(e, e.currentTarget) }}
+              onPointerDown={(e) => laneDown(e, e.currentTarget)}
               onPointerMove={(e) => tool === 'razor' && setHoverX(timeAt(e, e.currentTarget) * pps)}
               onPointerLeave={() => setHoverX(null)}
               onDragOver={(e) => { if (!data.vLocked && (e.dataTransfer.types.includes(DND_CLIP) || e.dataTransfer.types.includes(DND_REF))) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('v') } }}
@@ -408,11 +446,11 @@ export function TimelinePanel() {
             <div className="tl-head">
               <span>Script</span>
               <span className="trk-btns">
-                <button className={data.sLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, sLocked: !d.sLocked }))}>{data.sLocked ? '🔒' : '🔓'}</button>
+                <button className={data.sLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, sLocked: !d.sLocked }))}>L</button>
               </span>
             </div>
             <div className={`tl-lane s ${dropHint === 's' ? 'hint' : ''} ${data.sLocked ? 'locked' : ''}`}
-              onPointerDown={(e) => { setSel(new Set()); scrubFrom(e, e.currentTarget) }}
+              onPointerDown={(e) => laneDown(e, e.currentTarget)}
               onDragOver={(e) => { if (!data.sLocked && e.dataTransfer.types.includes('text/plain') && !e.dataTransfer.types.includes(DND_CLIP) && !e.dataTransfer.types.includes(DND_REF)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('s') } }}
               onDragLeave={() => setDropHint(null)}
               onDrop={(e) => {
@@ -428,6 +466,7 @@ export function TimelinePanel() {
             </div>
           </div>
           <div className="tl-playhead" style={{ left: HEAD + playhead * pps }} />
+          {box && <div className="marquee" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         </div>
       </div>
       {menu && (
@@ -451,14 +490,14 @@ function ShortcutHelp() {
     ['V / C', 'Select tool / Razor tool'], ['Ctrl+K', 'Cut at playhead'],
     ['Q / W', 'Ripple trim clip start / end to playhead'],
     ['Del / Shift+Del', 'Delete / Ripple delete'], ['Ctrl+C / X / V / D', 'Copy / Cut / Paste / Duplicate'],
-    ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo'], ['Ctrl+A, Shift-click', 'Select all, add to selection'],
+    ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo'], ['Ctrl+A, Shift-click, drag box', 'Select all / add to selection / marquee select'],
     ['← → (Shift)', 'Step 1 frame (1 s)'], ['↑ ↓', 'Previous / next edit'], ['Home / End', 'Start / end'],
     ['S', 'Snapping on/off'], ['= / - / \\', 'Zoom in / out / fit (Ctrl+wheel)'],
     ['Drag edges', 'Trim · drag body to move · double-click script to edit · right-click for menu'],
   ]
   return (
     <div className="menu">
-      <button onClick={() => setOpen(!open)} title="Keyboard shortcuts">⌨</button>
+      <button onClick={() => setOpen(!open)} title="Keyboard shortcuts">?</button>
       {open && (
         <div className="menu-pop tl-keys" onMouseLeave={() => setOpen(false)}>
           {rows.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}

@@ -62,7 +62,7 @@ export function PanelsMenu({ api }: { api: DockviewApi | null }) {
   }
   return (
     <div className="menu">
-      <button onClick={() => setOpen(!open)}>▦ Panels</button>
+      <button onClick={() => setOpen(!open)}>Panels</button>
       {open && (
         <div className="menu-pop" onMouseLeave={() => setOpen(false)}>
           {Object.entries(PANELS).map(([id, p]) => (

@@ -15,7 +15,10 @@ export interface Clip {
   width?: number
   height?: number
   thumb?: string
+  chunks?: Chunk[] // saved sub-ranges of this clip
 }
+
+export interface Chunk { id: string; in: number; out: number }
 
 /** A Drive link the user pasted (folder or file). */
 export interface FootageSource {
