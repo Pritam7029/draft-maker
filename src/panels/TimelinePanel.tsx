@@ -4,6 +4,7 @@ import { tl, useTimeline } from '../timeline/store'
 import { closeGaps, edgesOf, insertClip, insertScript, moveScript, moveVideo, snap } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
 import { isPlayerMounted } from './PlayerPanel'
+import { DND_REF, ensureRefClip, type Ref } from '../refs/store'
 import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLScript } from '../timeline/types'
 
 type Drag = { kind: 'v' | 's'; mode: 'move' | 'l' | 'r'; id: string; x0: number; orig: TLClip | TLScript }
@@ -165,15 +166,21 @@ export function TimelinePanel() {
             <div className="tl-head">A-roll</div>
             <div className={`tl-lane v ${dropHint === 'v' ? 'hint' : ''}`}
               onPointerDown={(e) => { setSel(null); scrubFrom(e, e.currentTarget) }}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_CLIP)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('v') } }}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes(DND_CLIP) || e.dataTransfer.types.includes(DND_REF)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('v') } }}
               onDragLeave={() => setDropHint(null)}
               onDrop={(e) => {
                 setDropHint(null)
                 const raw = e.dataTransfer.getData(DND_CLIP)
-                if (!raw) return
+                const refRaw = e.dataTransfer.getData(DND_REF)
+                if (!raw && !refRaw) return
                 e.preventDefault(); e.stopPropagation()
-                const p: ClipDrag = JSON.parse(raw)
                 const t = snap(timeAt(e, e.currentTarget), edgesOf(data), 10 / pps)
+                if (refRaw) {
+                  const r: Ref & { in: number; out: number } = JSON.parse(refRaw)
+                  tl.update((d) => { const x = ensureRefClip(d, r); return insertClip(x.data, x.clipId, r.in, r.out, t) })
+                  return
+                }
+                const p: ClipDrag = JSON.parse(raw)
                 tl.update((d) => insertClip(d, p.clipId, p.in, p.out, t))
               }}>
               {data.video.map((v) => {
@@ -189,14 +196,14 @@ export function TimelinePanel() {
                   </div>
                 )
               })}
-              {data.video.length === 0 && <span className="tl-empty muted">Drag clips or in/out ranges from Footage here</span>}
+              {data.video.length === 0 && <span className="tl-empty muted">Drag clips from Footage or References here</span>}
             </div>
           </div>
           <div className="tl-row">
             <div className="tl-head">Script</div>
             <div className={`tl-lane s ${dropHint === 's' ? 'hint' : ''}`}
               onPointerDown={(e) => { setSel(null); scrubFrom(e, e.currentTarget) }}
-              onDragOver={(e) => { if (e.dataTransfer.types.includes('text/plain') && !e.dataTransfer.types.includes(DND_CLIP)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('s') } }}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes('text/plain') && !e.dataTransfer.types.includes(DND_CLIP) && !e.dataTransfer.types.includes(DND_REF)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('s') } }}
               onDragLeave={() => setDropHint(null)}
               onDrop={(e) => {
                 setDropHint(null)

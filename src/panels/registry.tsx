@@ -2,7 +2,7 @@ import type { FC } from 'react'
 import { ScriptPanel } from './ScriptPanel'
 import { FootagePanel } from './FootagePanel'
 import { TimelinePanel } from './TimelinePanel'
-import { ChatPanel } from './ChatPanel'
+import { ReferencesPanel } from './ReferencesPanel'
 import { PlayerPanel } from './PlayerPanel'
 
 /**
@@ -14,5 +14,5 @@ export const PANELS: Record<string, { title: string; component: FC }> = {
   footage: { title: 'Footage', component: FootagePanel },
   timeline: { title: 'Timeline', component: TimelinePanel },
   player: { title: 'Player', component: PlayerPanel },
-  chat: { title: 'AI Chat', component: ChatPanel },
+  refs: { title: 'References', component: ReferencesPanel },
 }

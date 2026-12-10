@@ -3,7 +3,7 @@ import { DockviewReact, themeAbyss, type DockviewApi, type DockviewReadyEvent, t
 import 'dockview-react/dist/styles/dockview.css'
 import { PANELS } from './panels/registry'
 
-const KEY = 'draftmaker:layout:v1'
+const KEY = 'draftmaker:layout:v2'
 
 const components = Object.fromEntries(
   Object.entries(PANELS).map(([id, p]) => [id, (_: IDockviewPanelProps) => <p.component />]),
@@ -13,12 +13,12 @@ function defaultLayout(api: DockviewApi) {
   api.clear()
   api.addPanel({ id: 'script', component: 'script', title: PANELS.script.title })
   api.addPanel({ id: 'footage', component: 'footage', title: PANELS.footage.title, position: { referencePanel: 'script', direction: 'right' } })
-  api.addPanel({ id: 'chat', component: 'chat', title: PANELS.chat.title, position: { referencePanel: 'footage', direction: 'right' } })
+  api.addPanel({ id: 'refs', component: 'refs', title: PANELS.refs.title, position: { referencePanel: 'footage', direction: 'right' } })
   api.addPanel({ id: 'timeline', component: 'timeline', title: PANELS.timeline.title, position: { direction: 'below' } })
   api.addPanel({ id: 'player', component: 'player', title: PANELS.player.title, position: { referencePanel: 'footage', direction: 'below' } })
   try {
     api.getPanel('script')?.group.api.setSize({ width: Math.round(window.innerWidth * 0.45) })
-    api.getPanel('chat')?.group.api.setSize({ width: 320 })
+    api.getPanel('refs')?.group.api.setSize({ width: 380 })
     api.getPanel('timeline')?.group.api.setSize({ height: Math.round(window.innerHeight * 0.32) })
   } catch { /* sizing is best-effort */ }
 }

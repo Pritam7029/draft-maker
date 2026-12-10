@@ -2,7 +2,9 @@
 export interface Clip {
   id: string
   name: string
-  origin: 'drive' | 'local'
+  origin: 'drive' | 'local' | 'url'
+  url?: string // origin 'url': a directly playable video URL (e.g. an uploaded reference)
+  refId?: string // set when the clip came from the reference library
   driveId?: string
   resourceKey?: string
   sourceId?: string // which FootageSource it came from
