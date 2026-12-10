@@ -54,7 +54,7 @@ const cloudStore = (sb: SupabaseClient): Store => ({
     let file_path = s.file_path ?? null
     if (file) {
       const { data: u } = await sb.auth.getUser()
-      file_path = `${u.user?.id}/${s.id}/${file.name}`
+      file_path = `${u.user?.id ?? 'shared'}/${s.id}/${file.name.replace(/[^\w.-]+/g, "_")}`
       const up = await sb.storage.from('scripts').upload(file_path, file, { upsert: true })
       if (up.error) throw up.error
     }

@@ -6,6 +6,8 @@ import { parseScriptFile } from './lib/parse'
 import { cloud, store, supabase } from './lib/store'
 import type { Script } from './lib/types'
 
+const requireLogin = import.meta.env.VITE_REQUIRE_LOGIN === 'true'
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(!cloud)
@@ -18,11 +20,12 @@ export default function App() {
   }, [])
 
   if (!ready) return null
-  if (cloud && !session) return <Auth />
-  return <Workspace />
+  // Login is bypassed for now (VITE_REQUIRE_LOGIN=true turns it back on)
+  if (cloud && requireLogin && !session) return <Auth />
+  return <Workspace session={session} />
 }
 
-function Workspace() {
+function Workspace({ session }: { session: Session | null }) {
   const [scripts, setScripts] = useState<Script[]>([])
   const [current, setCurrent] = useState<Script | null>(null)
   const [busy, setBusy] = useState(false)
@@ -83,7 +86,7 @@ function Workspace() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = '' }} />
         <span className="spacer" />
         {!cloud && <span className="muted">Local mode</span>}
-        {supabase && <button onClick={() => supabase!.auth.signOut()}>Sign out</button>}
+        {supabase && session && <button onClick={() => supabase!.auth.signOut()}>Sign out</button>}
       </header>
       {err && <div className="err bar">{err}</div>}
       <main>
