@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import type { Comment, Script } from './types'
+import type { Comment, Member, Script } from './types'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -14,6 +14,9 @@ export interface Store {
   listComments(scriptId: string): Promise<Comment[]>
   saveComment(c: Comment): Promise<void>
   deleteComment(id: string): Promise<void>
+  listMembers(): Promise<Member[]>
+  saveMember(m: Member): Promise<void>
+  deleteMember(id: string): Promise<void>
 }
 
 /* ---------- Local (browser) store: used when Supabase isn't configured ---------- */
@@ -40,6 +43,16 @@ const localStore: Store = {
   },
   async deleteComment(id) {
     write('comments', read<Comment>('comments').filter((x) => x.id !== id))
+  },
+  async listMembers() {
+    return read<Member>('members').sort((a, b) => a.created_at.localeCompare(b.created_at))
+  },
+  async saveMember(m) {
+    write('members', [...read<Member>('members').filter((x) => x.id !== m.id), m])
+  },
+  async deleteMember(id) {
+    write('members', read<Member>('members').filter((x) => x.id !== id))
+    write('scripts', read<Script>('scripts').map((s) => (s.assignee_id === id ? { ...s, assignee_id: null } : s)))
   },
 }
 
@@ -76,6 +89,19 @@ const cloudStore = (sb: SupabaseClient): Store => ({
   },
   async deleteComment(id) {
     const { error } = await sb.from('comments').delete().eq('id', id)
+    if (error) throw error
+  },
+  async listMembers() {
+    const { data, error } = await sb.from('team_members').select('*').order('created_at')
+    if (error) throw error
+    return data as Member[]
+  },
+  async saveMember(m) {
+    const { error } = await sb.from('team_members').upsert(m)
+    if (error) throw error
+  },
+  async deleteMember(id) {
+    const { error } = await sb.from('team_members').delete().eq('id', id)
     if (error) throw error
   },
 })
