@@ -17,12 +17,16 @@ export function ReferencesPanel() {
   const [editing, setEditing] = useState<Ref | 'new' | null>(null)
   const search = useRef<HTMLInputElement>(null)
 
+  const active = q.trim() !== '' || tags.length > 0
+  const shown = useMemo(() => filterRefs(refs, q, tags), [refs, q, tags])
+  // Main tags (first tag of each ref, e.g. the editing code); once something is picked, also the variant tags of the matches.
   const allTags = useMemo(() => {
     const n = new Map<string, number>()
-    refs.forEach((r) => r.tags.forEach((t) => n.set(t, (n.get(t) ?? 0) + 1)))
-    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  }, [refs])
-  const shown = useMemo(() => filterRefs(refs, q, tags), [refs, q, tags])
+    const src = active ? shown : refs
+    src.forEach((r) => (active ? r.tags : r.tags.slice(0, 1)).forEach((t) => n.set(t, (n.get(t) ?? 0) + 1)))
+    tags.forEach((t) => n.set(t, n.get(t) ?? 0))
+    return [...n.entries()].sort((a, b) => Number(tags.includes(b[0])) - Number(tags.includes(a[0])) || a[0].localeCompare(b[0]))
+  }, [refs, shown, active, tags])
   const groups = useMemo(() => {
     const g = new Map<string, Ref[]>()
     shown.forEach((r) => { const k = r.category || 'Uncategorised'; g.set(k, [...(g.get(k) ?? []), r]) })
@@ -44,19 +48,19 @@ export function ReferencesPanel() {
         <button className="primary" onClick={() => setEditing('new')}>+ Add</button>
       </div>
       {allTags.length > 0 && (
-        <div className="rf-tags">
+        <div className={`rf-tags ${active ? '' : 'big'}`}>
           {allTags.map(([t, n]) => (
             <button key={t} className={`rf-tag ${tags.includes(t) ? 'on' : ''}`} onClick={() => toggleTag(t)}>#{t} <span className="muted">{n}</span></button>
           ))}
         </div>
       )}
       {current && <RefPreview key={current.id} r={current} onEdit={() => setEditing(current)} onClose={() => setSel(null)} onTag={toggleTag} />}
-      <div className="rf-list">
+      <div className={`rf-list ${active ? '' : 'idle'}`}>
         {error && <div className="err small">{error} <button className="small" onClick={() => loadRefs(true)}>Retry</button></div>}
         {!loaded && <p className="muted small">Loading…</p>}
         {loaded && refs.length === 0 && <p className="muted small pad">No references yet. Click <b>+ Add</b> to upload a clip or paste a YouTube / Drive link.</p>}
-        {loaded && refs.length > 0 && shown.length === 0 && <p className="muted small pad">Nothing matches.</p>}
-        {groups.map(([cat, items]) => (
+        {loaded && active && shown.length === 0 && <p className="muted small pad">Nothing matches.</p>}
+        {active && groups.map(([cat, items]) => (
           <section key={cat}>
             <h4 className="rf-cat">{cat} <span className="muted">{items.length}</span></h4>
             {items.map((r) => <RefRow key={r.id} r={r} sel={r.id === sel} onClick={() => setSel(r.id === sel ? null : r.id)} />)}
