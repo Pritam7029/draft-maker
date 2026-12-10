@@ -15,6 +15,7 @@ function defaultLayout(api: DockviewApi) {
   api.addPanel({ id: 'footage', component: 'footage', title: PANELS.footage.title, position: { referencePanel: 'script', direction: 'right' } })
   api.addPanel({ id: 'chat', component: 'chat', title: PANELS.chat.title, position: { referencePanel: 'footage', direction: 'right' } })
   api.addPanel({ id: 'timeline', component: 'timeline', title: PANELS.timeline.title, position: { direction: 'below' } })
+  api.addPanel({ id: 'player', component: 'player', title: PANELS.player.title, position: { referencePanel: 'footage', direction: 'below' } })
   try {
     api.getPanel('script')?.group.api.setSize({ width: Math.round(window.innerWidth * 0.45) })
     api.getPanel('chat')?.group.api.setSize({ width: 320 })

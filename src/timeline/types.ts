@@ -1,0 +1,64 @@
+/** A video file in the footage bin (from Google Drive or picked from disk). */
+export interface Clip {
+  id: string
+  name: string
+  origin: 'drive' | 'local'
+  driveId?: string
+  resourceKey?: string
+  sourceId?: string // which FootageSource it came from
+  folder?: string
+  mime?: string
+  size?: number
+  duration?: number // seconds
+  width?: number
+  height?: number
+  thumb?: string
+}
+
+/** A Drive link the user pasted (folder or file). */
+export interface FootageSource {
+  id: string
+  url: string
+  label: string
+  driveId: string
+  kind: 'folder' | 'file'
+  resourceKey?: string
+  error?: string
+}
+
+/** A clip segment placed on the A-roll track. Times in seconds. */
+export interface TLClip { id: string; clipId: string; start: number; in: number; out: number }
+/** A script passage placed on the script track. */
+export interface TLScript { id: string; text: string; start: number; dur: number }
+
+export interface TimelineData {
+  sources: FootageSource[]
+  clips: Clip[]
+  video: TLClip[]
+  script: TLScript[]
+  fps: number
+  mediaRoot: string // local folder where the same files live, for Premiere relinking
+}
+
+export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], fps: 25, mediaRoot: '' })
+
+export const clipLen = (c: TLClip) => c.out - c.in
+export const clipEnd = (c: TLClip) => c.start + c.out - c.in
+export const totalDuration = (d: TimelineData) =>
+  Math.max(0, ...d.video.map(clipEnd), ...d.script.map((s) => s.start + s.dur))
+
+/** Drag payload MIME types. */
+export const DND_CLIP = 'application/x-draft-clip'
+export const DND_TLITEM = 'application/x-draft-tlitem'
+export interface ClipDrag { clipId: string; in: number; out: number }
+
+/** Words per second used to size a dropped script passage (≈150 wpm). */
+export const WPS = 2.5
+export const scriptDur = (text: string) => Math.max(1.5, text.trim().split(/\s+/).filter(Boolean).length / WPS)
+
+export const fmtTime = (s: number) => {
+  if (!isFinite(s) || s < 0) s = 0
+  const m = Math.floor(s / 60)
+  const sec = s - m * 60
+  return `${m}:${sec.toFixed(1).padStart(4, '0')}`
+}

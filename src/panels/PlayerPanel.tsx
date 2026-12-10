@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState } from 'react'
+import { useApp } from '../state/AppContext'
+import { tl, useTimeline } from '../timeline/store'
+import { clipUrl, ensureServiceWorker } from '../timeline/drive'
+import { clipEnd, fmtTime, totalDuration, type TLClip } from '../timeline/types'
+
+let mounted = 0
+export const isPlayerMounted = () => mounted > 0
+
+const activeAt = (video: TLClip[], t: number) => video.find((c) => t >= c.start - 1e-4 && t < clipEnd(c) - 1e-4)
+
+/** Program monitor: plays the timeline (A-roll clips back to back, script passage as a caption). */
+export function PlayerPanel() {
+  const { current } = useApp()
+  const { data, playhead, playing } = useTimeline(current?.id)
+  const v = useRef<HTMLVideoElement>(null)
+  const loadedSrc = useRef<string | null>(null)
+  const [, rerender] = useState(0)
+  const [showText, setShowText] = useState(true)
+
+  useEffect(() => { mounted++; ensureServiceWorker().then(() => rerender((n) => n + 1)); return () => { mounted-- } }, [])
+
+  const byId = new Map(data.clips.map((c) => [c.id, c]))
+  const act = activeAt(data.video, playhead)
+  const src = act ? clipUrl(byId.get(act.clipId)) : null
+  const line = data.script.find((s) => playhead >= s.start && playhead < s.start + s.dur)
+
+  // Point the <video> at the active clip and the right frame
+  useEffect(() => {
+    const el = v.current
+    if (!el) return
+    if (!act || !src) { if (!el.paused) el.pause(); return }
+    const want = act.in + (playhead - act.start)
+    if (loadedSrc.current !== src) {
+      loadedSrc.current = src
+      el.src = src
+      el.currentTime = want
+    } else if (!playing && Math.abs(el.currentTime - want) > 0.04) el.currentTime = want
+    else if (playing && Math.abs(el.currentTime - want) > 0.35 && !el.seeking) el.currentTime = want
+    if (playing && el.paused) el.play().catch(() => {})
+    if (!playing && !el.paused) el.pause()
+  }, [act?.id, src, playhead, playing])
+
+  // Clock: follow the video while a clip plays, wall clock across gaps
+  useEffect(() => {
+    if (!playing) return
+    let last = performance.now(), raf = 0
+    const tick = (now: number) => {
+      const dt = (now - last) / 1000; last = now
+      const st = tl.get(), el = v.current
+      const a = activeAt(st.data.video, st.playhead)
+      let t: number
+      if (a && el && loadedSrc.current && !el.seeking && el.readyState >= 2 && !el.paused) t = a.start + (el.currentTime - a.in)
+      else if (a && el && loadedSrc.current) t = st.playhead // waiting for the clip to load/seek
+      else t = st.playhead + dt
+      if (a && t >= clipEnd(a) - 0.02) t = clipEnd(a)
+      if (t >= totalDuration(st.data)) { tl.setPlayhead(totalDuration(st.data)); tl.setPlaying(false); return }
+      tl.setPlayhead(t)
+      raf = requestAnimationFrame(tick)
+    }
+    if (tl.get().playhead >= totalDuration(tl.get().data) - 0.01) tl.setPlayhead(0)
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [playing])
+
+  if (!current) return <div className="panel-body pad"><p className="muted">Open or upload a script first.</p></div>
+  const total = totalDuration(data)
+
+  return (
+    <div className="panel-body col player">
+      <div className="pl-screen" onClick={() => tl.setPlaying(!playing)}>
+        <video ref={v} playsInline style={{ visibility: act && src ? 'visible' : 'hidden' }} />
+        {!act && <div className="pl-gap muted">{data.video.length ? '' : 'Timeline preview'}</div>}
+        {act && !src && <div className="pl-gap muted">Clip not playable here (add API key / relink)</div>}
+        {showText && line && <div className="pl-caption">{line.text}</div>}
+      </div>
+      <div className="pl-bar">
+        <button className="primary" onClick={() => tl.setPlaying(!playing)}>{playing ? '⏸' : '▶'}</button>
+        <input type="range" min={0} max={Math.max(total, 0.1)} step={0.01} value={Math.min(playhead, total)} onChange={(e) => tl.setPlayhead(Number(e.target.value))} />
+        <span className="small">{fmtTime(playhead)} / {fmtTime(total)}</span>
+        <button className={showText ? 'on' : ''} title="Show script as caption" onClick={() => setShowText(!showText)}>Aa</button>
+      </div>
+    </div>
+  )
+}
