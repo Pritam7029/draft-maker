@@ -3,6 +3,10 @@ export interface Script {
   title: string
   html: string
   file_path?: string | null
+  /** Project status shown on the homepage. Missing = in progress. */
+  status?: 'in_progress' | 'done'
+  /** Team member this project is assigned to. */
+  assignee_id?: string | null
   created_at: string
   updated_at: string
 }
@@ -22,5 +26,13 @@ export interface Comment {
   author?: string
   resolved: boolean
   replies: Reply[]
+  created_at: string
+}
+
+export interface Member {
+  id: string
+  name: string
+  role?: string | null
+  color?: string | null
   created_at: string
 }
