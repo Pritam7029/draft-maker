@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl } from '../timeline/store'
-import { insertClip } from '../timeline/ops'
+import { insertClip, insertRef } from '../timeline/ops'
 import { clipUrl, ensureServiceWorker } from '../timeline/drive'
 import {
   DND_REF, canTimeline, classifyLink, deleteRef, ensureRefClip, filterRefs, fmtClock, linkStart, loadRefs,
@@ -83,10 +83,9 @@ function dragRef(e: React.DragEvent, r: Ref) {
 
 function RefRow({ r, sel, onClick }: { r: Ref; sel: boolean; onClick: () => void }) {
   const th = thumbOf(r)
-  const drag = canTimeline(r)
   return (
-    <div className={`rf-row ${sel ? 'sel' : ''}`} onClick={onClick} draggable={drag} onDragStart={(e) => drag && dragRef(e, r)}
-      title={drag ? 'Click to play, drag onto the timeline' : 'Click to play (YouTube refs can’t go on the timeline)'}>
+    <div className={`rf-row ${sel ? 'sel' : ''}`} onClick={onClick} draggable onDragStart={(e) => dragRef(e, r)}
+      title={canTimeline(r) ? 'Click to play · drag onto the Refs track (or A-roll)' : 'Click to play · drag onto the Refs track'}>
       {th ? <img src={th} referrerPolicy="no-referrer" alt="" draggable={false} /> : <div className="fp-thumb">{r.source === 'upload' ? '🎞' : '▶'}</div>}
       <div className="fp-meta">
         <div className="fp-name">{r.title}</div>
@@ -118,6 +117,7 @@ function RefPreview({ r, onEdit, onClose, onTag }: { r: Ref; onEdit: () => void;
     if (!el || !r.end_sec) return
     if (el.currentTime >= r.end_sec) { if (loop) el.currentTime = r.start_sec; else el.pause() }
   }
+  const addToRefTrack = () => tl.update((d) => insertRef(d, { refId: r.id, title: r.title, tags: r.tags, dur: Math.max(1, Math.min(60, range.out - range.in)) }, tl.get().playhead))
   const addToTimeline = () => tl.update((d) => { const x = ensureRefClip(d, r); return insertClip(x.data, x.clipId, range.in, range.out) })
   const remove = async () => { if (confirm(`Delete reference "${r.title}"?`)) { await deleteRef(r); onClose() } }
 
@@ -137,9 +137,10 @@ function RefPreview({ r, onEdit, onClose, onTag }: { r: Ref; onEdit: () => void;
           <label className="small"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} /> Loop</label>
           <a className="small" href={r.url} target="_blank" rel="noreferrer">Open ↗</a>
           <span className="spacer" />
-          {canTimeline(r) && current && <>
-            <span className="drag-chip" draggable onDragStart={(e) => dragRef(e, r)} title="Drag onto the timeline">⠿ Drag</span>
-            <button onClick={addToTimeline} title={r.end_sec ? '' : 'No out point: adds 10 s'}>+ Timeline</button>
+          {current && <>
+            <span className="drag-chip" draggable onDragStart={(e) => dragRef(e, r)} title="Drag onto the Refs track">⠿ Drag</span>
+            <button className="primary" onClick={addToRefTrack} title="Add to the Refs track at the playhead">+ Refs track</button>
+            {canTimeline(r) && <button onClick={addToTimeline} title={r.end_sec ? 'Add the clip to the end of the A-roll' : 'No out point: adds 10 s to the A-roll'}>+ A-roll</button>}
           </>}
           <button onClick={onEdit}>Edit</button>
           <button onClick={remove}>Delete</button>

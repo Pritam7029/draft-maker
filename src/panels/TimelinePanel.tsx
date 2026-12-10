@@ -441,7 +441,9 @@ export function TimelinePanel() {
                 const t = snapOn ? snap(timeAt(e, e.currentTarget), edgesOf(data, undefined, playhead), 10 / pps) : timeAt(e, e.currentTarget)
                 if (refRaw) {
                   const r: Ref & { in: number; out: number } = JSON.parse(refRaw)
-                  tl.update((d) => { const x = ensureRefClip(d, r); return insertClip(x.data, x.clipId, r.in, r.out, t) })
+                  // YouTube can't play inside the timeline: put it on the Refs track instead
+                  if (r.source === 'youtube') tl.update((d) => insertRef(d, { refId: r.id, title: r.title, tags: r.tags, dur: Math.max(1, Math.min(60, r.out - r.in)) }, t))
+                  else tl.update((d) => { const x = ensureRefClip(d, r); return insertClip(x.data, x.clipId, r.in, r.out, t) })
                   return
                 }
                 const p: ClipDrag = JSON.parse(raw)
