@@ -17,7 +17,9 @@ export function ReferencesPanel() {
   const [editing, setEditing] = useState<Ref | 'new' | null>(null)
   const search = useRef<HTMLInputElement>(null)
 
-  const active = q.trim() !== '' || tags.length > 0
+  const [listMode, setListMode] = useState(() => localStorage.getItem('draftmaker:refs:view') === 'list')
+  const toggleView = () => setListMode((m) => { setTags([]); localStorage.setItem('draftmaker:refs:view', m ? 'tags' : 'list'); return !m })
+  const active = listMode || q.trim() !== '' || tags.length > 0
   const shown = useMemo(() => filterRefs(refs, q, tags), [refs, q, tags])
   // Main tags (first tag of each ref, e.g. the editing code); once something is picked, also the variant tags of the matches.
   const allTags = useMemo(() => {
@@ -45,9 +47,10 @@ export function ReferencesPanel() {
         <input ref={search} className="rf-search" placeholder="Search refs, #tags, notes…  ( / )" value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') { setQ(''); setTags([]) } if (e.key === 'Enter' && shown[0]) setSel(shown[0].id) }} />
         {(q || tags.length > 0) && <button title="Clear (Esc)" onClick={() => { setQ(''); setTags([]) }}>✕</button>}
+        <button className={listMode ? 'on' : ''} onClick={toggleView} title={listMode ? 'Show tags' : 'Hide tags, show the full list'}>{listMode ? '# Tags' : '☰ List'}</button>
         <button className="primary" onClick={() => setEditing('new')}>+ Add</button>
       </div>
-      {allTags.length > 0 && (
+      {!listMode && allTags.length > 0 && (
         <div className={`rf-tags ${active ? '' : 'big'}`}>
           {allTags.map(([t, n]) => (
             <button key={t} className={`rf-tag ${tags.includes(t) ? 'on' : ''}`} onClick={() => toggleTag(t)}>#{t} <span className="muted">{n}</span></button>
