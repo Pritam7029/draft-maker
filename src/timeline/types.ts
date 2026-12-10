@@ -2,7 +2,9 @@
 export interface Clip {
   id: string
   name: string
-  origin: 'drive' | 'local'
+  origin: 'drive' | 'local' | 'url'
+  url?: string // origin 'url': a directly playable video URL (e.g. an uploaded reference)
+  refId?: string // set when the clip came from the reference library
   driveId?: string
   resourceKey?: string
   sourceId?: string // which FootageSource it came from
@@ -13,7 +15,10 @@ export interface Clip {
   width?: number
   height?: number
   thumb?: string
+  chunks?: Chunk[] // saved sub-ranges of this clip
 }
+
+export interface Chunk { id: string; in: number; out: number }
 
 /** A Drive link the user pasted (folder or file). */
 export interface FootageSource {
@@ -38,6 +43,9 @@ export interface TimelineData {
   script: TLScript[]
   fps: number
   mediaRoot: string // local folder where the same files live, for Premiere relinking
+  vLocked?: boolean
+  sLocked?: boolean
+  vMuted?: boolean
 }
 
 export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], fps: 25, mediaRoot: '' })

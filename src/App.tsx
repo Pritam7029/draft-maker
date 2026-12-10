@@ -72,7 +72,7 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
           <button onClick={() => openProject(null)} title="Back to all projects">← Projects</button>
           <strong className="proj-name">{current?.title ?? 'Loading…'}</strong>
           {current && <span className={'badge' + (done ? ' done' : '')}>{done ? 'Done' : 'In progress'}</span>}
-          {current && <button onClick={toggleDone}>{done ? '↺ Reopen' : '✓ Mark done'}</button>}
+          {current && <button onClick={toggleDone}>{done ? 'Reopen' : 'Mark done'}</button>}
           <span className="spacer" />
           <PanelsMenu api={dock} />
           {!cloud && <span className="muted">Local mode</span>}

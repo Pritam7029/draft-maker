@@ -65,9 +65,9 @@ export function Home({ signOut }: { signOut?: () => void }) {
         <span className="spacer" />
         <button onClick={() => rename(p)}>Rename</button>
         {p.status === 'done'
-          ? <button onClick={() => setStatus(p, 'in_progress')}>↺ Reopen</button>
-          : <button onClick={() => setStatus(p, 'done')}>✓ Done</button>}
-        <button onClick={() => remove(p)} title="Delete">🗑</button>
+          ? <button onClick={() => setStatus(p, 'in_progress')}>Reopen</button>
+          : <button onClick={() => setStatus(p, 'done')}>Mark done</button>}
+        <button className="danger" onClick={() => remove(p)}>Delete</button>
       </div>
     </div>
   )
@@ -80,8 +80,8 @@ export function Home({ signOut }: { signOut?: () => void }) {
         <strong>Draft Maker</strong>
         <span className="muted">Projects</span>
         <span className="spacer" />
-        <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : '⬆ New from script'}</button>
-        <button onClick={() => create()} disabled={busy}>+ Blank project</button>
+        <button className="primary" onClick={() => fileInput.current?.click()} disabled={busy}>{busy ? 'Importing…' : 'New from script'}</button>
+        <button onClick={() => create()} disabled={busy}>Blank project</button>
         <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) create(f); e.target.value = '' }} />
         {!cloud && <span className="muted">Local mode</span>}

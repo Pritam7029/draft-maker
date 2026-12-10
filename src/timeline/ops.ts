@@ -67,3 +67,67 @@ export const edgesOf = (d: TimelineData, exceptId?: string, playhead?: number) =
   ...d.video.filter((c) => c.id !== exceptId).flatMap((c) => [c.start, clipEnd(c)]),
   ...d.script.filter((s) => s.id !== exceptId).flatMap((s) => [s.start, s.start + s.dur]),
 ]
+
+/* ---------- Editing ---------- */
+const MIN = 0.05
+
+/** Razor: split items at time t. Only items in `ids` (or every item under t when ids is empty). */
+export function splitAt(d: TimelineData, t: number, ids?: Set<string>): TimelineData {
+  const hit = (id: string) => !ids || ids.size === 0 || ids.has(id)
+  const video = d.video.flatMap((c) => {
+    if (!hit(c.id) || t <= c.start + MIN || t >= clipEnd(c) - MIN) return [c]
+    const cut = c.in + (t - c.start)
+    return [{ ...c, out: cut }, { ...c, id: uid(), start: t, in: cut }]
+  })
+  const script = d.script.flatMap((s) => {
+    if (!hit(s.id) || t <= s.start + MIN || t >= s.start + s.dur - MIN) return [s]
+    return [{ ...s, dur: t - s.start }, { ...s, id: uid(), start: t, dur: s.start + s.dur - t }]
+  })
+  return { ...d, video, script }
+}
+
+/** Delete items; with ripple, later items on the same track slide left to fill the hole. */
+export function removeItems(d: TimelineData, ids: Set<string>, ripple: boolean): TimelineData {
+  const shiftFor = <T extends { id: string; start: number }>(items: T[], len: (x: T) => number) => {
+    const gone = items.filter((x) => ids.has(x.id))
+    return items.filter((x) => !ids.has(x.id)).map((x) => {
+      if (!ripple) return x
+      const shift = gone.filter((g) => g.start < x.start).reduce((a, g) => a + len(g), 0)
+      return shift ? { ...x, start: Math.max(0, x.start - shift) } : x
+    })
+  }
+  return { ...d, video: shiftFor(d.video, (c) => c.out - c.in), script: shiftFor(d.script, (s) => s.dur) }
+}
+
+export interface ClipBoard { video: TLClip[]; script: TLScript[] }
+/** Copy items, stored relative to the earliest one. */
+export function copyItems(d: TimelineData, ids: Set<string>): ClipBoard | null {
+  const v = d.video.filter((x) => ids.has(x.id)), s = d.script.filter((x) => ids.has(x.id))
+  if (!v.length && !s.length) return null
+  const t0 = Math.min(...v.map((x) => x.start), ...s.map((x) => x.start))
+  return { video: v.map((x) => ({ ...x, start: x.start - t0 })), script: s.map((x) => ({ ...x, start: x.start - t0 })) }
+}
+/** Paste (insert + ripple) at time t. Returns the new data and the pasted ids. */
+export function pasteAt(d: TimelineData, cb: ClipBoard, t: number): { data: TimelineData; ids: string[] } {
+  const ids: string[] = []
+  let out = d
+  for (const c of [...cb.video].sort((a, b) => a.start - b.start)) { const n = { ...c, id: uid(), start: t + c.start }; ids.push(n.id); out = { ...out, video: place(out.video, n, vLen) } }
+  for (const s of [...cb.script].sort((a, b) => a.start - b.start)) { const n = { ...s, id: uid(), start: t + s.start }; ids.push(n.id); out = { ...out, script: place(out.script, n, sLen) } }
+  return { data: out, ids }
+}
+
+/** Ripple trim (Q / W): cut the A-roll clip under t from its start (or to its end) and close the gap. */
+export function rippleTrim(d: TimelineData, t: number, side: 'start' | 'end'): { data: TimelineData; playhead: number } {
+  const c = d.video.find((x) => t > x.start + MIN && t < clipEnd(x) - MIN)
+  if (!c) return { data: d, playhead: t }
+  const removed = side === 'start' ? t - c.start : clipEnd(c) - t
+  const video = d.video.map((x) => {
+    if (x.id === c.id) return side === 'start' ? { ...x, in: x.in + removed } : { ...x, out: x.out - removed }
+    return x.start > c.start ? { ...x, start: x.start - removed } : x
+  })
+  return { data: { ...d, video }, playhead: side === 'start' ? c.start : t }
+}
+
+/** Every cut point on the timeline, sorted. */
+export const editPoints = (d: TimelineData) =>
+  [...new Set([0, ...d.video.flatMap((c) => [c.start, clipEnd(c)]), ...d.script.flatMap((s) => [s.start, s.start + s.dur])])].sort((a, b) => a - b)

@@ -10,7 +10,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.19.0",
     "@supabase/supabase-js": "^2.120.0",
     "@tiptap/extension-highlight": "^3.35.2",
     "@tiptap/extension-underline": "^3.35.2",

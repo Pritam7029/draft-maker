@@ -166,6 +166,7 @@ export const hasLocalUrl = (clipId: string) => localUrls.has(clipId)
 export function clipUrl(c: Clip | undefined): string | null {
   if (!c) return null
   if (c.origin === 'local') return localUrls.get(c.id) ?? null
+  if (c.origin === 'url') return c.url ?? null
   const { apiKey } = getConfig()
   if (navigator.serviceWorker?.controller) {
     const p = new URLSearchParams()

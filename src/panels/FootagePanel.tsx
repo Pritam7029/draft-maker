@@ -3,7 +3,8 @@ import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { insertClip } from '../timeline/ops'
 import { clipUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, setLocalUrl, signedIn, signIn } from '../timeline/drive'
-import { DND_CLIP, fmtTime, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
+import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
+import { Filmstrip } from '../timeline/Filmstrip'
 
 /** Footage bin: Drive folder/file links (or local files), clip list, source player with in/out marks. */
 export function FootagePanel() {
@@ -97,7 +98,7 @@ export function FootagePanel() {
         <textarea rows={1} placeholder="Paste Google Drive folder or file links (one per line)…" value={links}
           onChange={(e) => setLinks(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addLinks() } }} />
         <button className="primary" onClick={addLinks} disabled={!links.trim()}>Add</button>
-        <button title="Add video files from this computer" onClick={() => fileInput.current?.click()}>💻</button>
+        <button title="Add video files from this computer" onClick={() => fileInput.current?.click()}>Files</button>
         <button title="Google settings" className={showCfg ? 'on' : ''} onClick={() => setShowCfg(!showCfg)}>⚙</button>
         <input ref={fileInput} type="file" multiple hidden accept="video/*,audio/*" onChange={(e) => { if (e.target.files) addLocal(e.target.files); e.target.value = '' }} />
       </div>
@@ -107,7 +108,7 @@ export function FootagePanel() {
         <div className="fp-sources">
           {data.sources.map((s) => (
             <span key={s.id} className={`chip ${s.error ? 'bad' : ''}`} title={s.error || s.url}>
-              {s.kind === 'folder' ? '📁' : '🎞'} {s.label}{s.error && ' ⚠'}
+              {s.label}{s.error && ' ⚠'}
               <button title="Reload" onClick={() => refresh(s)}>↻</button>
               <button title="Remove" onClick={() => removeSource(s.id)}>✕</button>
             </span>
@@ -120,7 +121,7 @@ export function FootagePanel() {
           {data.clips.length > 0 && <input className="fp-filter" placeholder={`Search ${data.clips.length} clips…`} value={filter} onChange={(e) => setFilter(e.target.value)} />}
           {data.clips.length === 0 && (
             <div className="muted fp-empty">
-              <p>Paste a Drive folder link above to pull in its videos, or click 💻 to add files from this computer.</p>
+              <p>Paste a Drive folder link above to pull in its videos, or click Files to add videos from this computer.</p>
               {!getConfig().apiKey && !getConfig().clientId && <p>Drive needs a Google API key first: click ⚙.</p>}
             </div>
           )}
@@ -130,10 +131,20 @@ export function FootagePanel() {
                 const p: ClipDrag = { clipId: c.id, in: 0, out: c.duration ?? 5 }
                 e.dataTransfer.setData(DND_CLIP, JSON.stringify(p)); e.dataTransfer.effectAllowed = 'copy'
               }}>
-              {c.thumb ? <img src={c.thumb} referrerPolicy="no-referrer" alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} /> : <span className="fp-thumb">🎞</span>}
+              {c.thumb ? <img src={c.thumb} referrerPolicy="no-referrer" alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} /> : <span className="fp-thumb" />}
               <div className="fp-meta">
                 <div className="fp-name" title={c.name}>{c.name}</div>
-                <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · needs relink 💻' : ''}</div>
+                <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · needs relink' : ''}</div>
+                {!!c.chunks?.length && (
+                  <div className="chunks mini">
+                    {c.chunks.map((k, i) => (
+                      <span key={k.id} className="chunk" draggable title={`Chunk ${i + 1}: drag onto the timeline`}
+                        onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData(DND_CLIP, JSON.stringify({ clipId: c.id, in: k.in, out: k.out })); e.dataTransfer.effectAllowed = 'copy' }}>
+                        {fmtTime(k.in)}–{fmtTime(k.out)}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -171,46 +182,84 @@ function DriveSettings({ onSignIn }: { onSignIn: () => void }) {
   )
 }
 
-/** Source monitor: play a clip, mark in/out (I / O keys), then drag or add the range to the timeline. */
+/** Source monitor: play a clip, pick a chunk (filmstrip drag, I/O keys or quick-grab), save chunks, send them to the timeline. */
 function SourcePlayer({ clip }: { clip: Clip }) {
   const v = useRef<HTMLVideoElement>(null)
-  const [inT, setIn] = useState(0)
-  const [outT, setOut] = useState<number | null>(null)
+  const [range, setRange] = useState<{ in: number; out: number } | null>(null)
+  const [now, setNow] = useState(0)
   const [err, setErr] = useState('')
   const url = clipUrl(clip)
   const dur = clip.duration ?? 0
-  const out = outT ?? dur
+  const chunks = clip.chunks ?? []
 
   const onMeta = () => {
     const d = v.current?.duration
     if (d && isFinite(d) && Math.abs((clip.duration ?? 0) - d) > 0.05)
       tl.update((x) => ({ ...x, clips: x.clips.map((c) => (c.id === clip.id ? { ...c, duration: d, width: c.width ?? v.current!.videoWidth, height: c.height ?? v.current!.videoHeight } : c)) }))
   }
-  const markIn = () => { const t = v.current?.currentTime ?? 0; setIn(t); if (outT !== null && outT <= t) setOut(null) }
-  const markOut = () => { const t = v.current?.currentTime ?? 0; if (t > inT) setOut(t) }
-  const range: ClipDrag = { clipId: clip.id, in: inT, out: out > inT ? out : dur }
+  const t = () => v.current?.currentTime ?? 0
+  const seek = (x: number) => { const el = v.current; if (el && el.paused) el.currentTime = x }
+  const markIn = () => setRange((r) => ({ in: t(), out: r && r.out > t() ? r.out : Math.min(dur, t() + 5) }))
+  const markOut = () => setRange((r) => ({ in: r && r.in < t() ? r.in : Math.max(0, t() - 5), out: t() }))
+  const grab = (n: number) => { const a = t(); setRange({ in: a, out: Math.min(dur || a + n, a + n) }) }
+  const valid = range && range.out - range.in > 0.05 ? range : null
+  const payload: ClipDrag = valid ? { clipId: clip.id, ...valid } : { clipId: clip.id, in: 0, out: dur || 5 }
+  const setChunks = (f: (c: Chunk[]) => Chunk[]) => tl.update((d) => ({ ...d, clips: d.clips.map((c) => (c.id === clip.id ? { ...c, chunks: f(c.chunks ?? []) } : c)) }))
+  const save = () => { if (valid) setChunks((c) => [...c, { id: crypto.randomUUID(), ...valid }].sort((a, b) => a.in - b.in)) }
+  const add = () => tl.update((d) => insertClip(d, clip.id, payload.in, payload.out))
+
+  // Loop the picked chunk while previewing it
+  const onTime = () => {
+    const el = v.current
+    if (!el) return
+    setNow(el.currentTime)
+    if (valid && !el.paused && el.currentTime >= valid.out) el.currentTime = valid.in
+  }
 
   return (
     <div className="fp-player" tabIndex={0} onKeyDown={(e) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return
-      if (e.key === 'i') markIn()
-      else if (e.key === 'o') markOut()
-      else if (e.key === ' ') { e.preventDefault(); v.current?.paused ? v.current.play() : v.current?.pause() }
+      const k = e.key.toLowerCase()
+      if (k === 'i') markIn()
+      else if (k === 'o') markOut()
+      else if (k === 'g') grab(5)
+      else if (k === 's') save()
+      else if (k === 'enter') add()
+      else if (k === 'escape') setRange(null)
+      else if (k === ' ') { e.preventDefault(); v.current?.paused ? v.current.play() : v.current?.pause() }
     }}>
       {url ? (
-        <video ref={v} src={url} controls preload="metadata" onLoadedMetadata={onMeta}
+        <video ref={v} src={url} controls preload="metadata" onLoadedMetadata={onMeta} onTimeUpdate={onTime}
           onError={() => setErr('Could not play this file in the browser (check sharing, or the codec may be unsupported, e.g. ProRes).')} />
-      ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'Click 💻 and pick this file again to relink it.' : 'Add an API key or sign in to play.'}</div>}
+      ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'Click Files and pick this file again to relink it.' : 'Add an API key or sign in to play.'}</div>}
       {err && <div className="err small">{err}</div>}
+      <Filmstrip clipId={clip.id} url={url} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
       <div className="fp-io">
-        <button onClick={markIn} title="Mark in (I)">[ In</button>
-        <button onClick={markOut} title="Mark out (O)">Out ]</button>
-        <span className="small">{fmtTime(range.in)} → {fmtTime(range.out)} ({fmtTime(range.out - range.in)})</span>
+        <button onClick={markIn} title="Mark in (I)">In</button>
+        <button onClick={markOut} title="Mark out (O)">Out</button>
+        <div className="seg" title="Grab a chunk starting at the current frame (G = 5 s)">
+          {[2, 5, 10].map((n) => <button key={n} onClick={() => grab(n)}>{n}s</button>)}
+        </div>
+        <span className="small muted">{valid ? `${fmtTime(valid.in)} – ${fmtTime(valid.out)} · ${fmtTime(valid.out - valid.in)}` : 'Drag across the strip to pick a chunk'}</span>
         <span className="spacer" />
+        <button className="ghost" disabled={!valid} onClick={save} title="Save this chunk to the clip (S)">Save chunk</button>
         <span className="drag-chip" draggable title="Drag onto the timeline"
-          onDragStart={(e) => { e.dataTransfer.setData(DND_CLIP, JSON.stringify(range)); e.dataTransfer.effectAllowed = 'copy' }}>⠿ Drag</span>
-        <button className="primary" disabled={!(range.out > range.in)} onClick={() => tl.update((d) => insertClip(d, clip.id, range.in, range.out))}>+ Timeline</button>
+          onDragStart={(e) => { e.dataTransfer.setData(DND_CLIP, JSON.stringify(payload)); e.dataTransfer.effectAllowed = 'copy' }}>Drag</span>
+        <button className="primary" onClick={add} title="Add to the end of the timeline (Enter)">Add</button>
       </div>
+      {chunks.length > 0 && (
+        <div className="chunks">
+          {chunks.map((c, i) => (
+            <span key={c.id} className={`chunk ${valid && valid.in === c.in && valid.out === c.out ? 'on' : ''}`} draggable
+              title="Click to preview, drag onto the timeline"
+              onClick={() => { setRange({ in: c.in, out: c.out }); if (v.current) { v.current.currentTime = c.in; v.current.play().catch(() => {}) } }}
+              onDragStart={(e) => { e.dataTransfer.setData(DND_CLIP, JSON.stringify({ clipId: clip.id, in: c.in, out: c.out })); e.dataTransfer.effectAllowed = 'copy' }}>
+              <b>{i + 1}</b> {fmtTime(c.in)}–{fmtTime(c.out)}
+              <button onClick={(e) => { e.stopPropagation(); setChunks((x) => x.filter((y) => y.id !== c.id)) }}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -31,8 +31,8 @@ If you are developing a production application, we recommend enabling type-aware
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
 
-## AI assistant (chat panel)
-- Netlify function `netlify/functions/chat.mts` (route `/api/chat`) calls Claude (`claude-opus-5-5`) server-side and streams NDJSON back. It can pin comments onto the open script via an `add_comment` tool.
-- Set `ANTHROPIC_API_KEY` in Netlify: Site configuration → Environment variables. Get a key at https://platform.claude.com (Settings → API keys).
-- "Train" in the chat panel: channel style notes + reference scripts (saved in the browser for now). `retrieveReferences()` in the function is the hook for the Phase 2 reference-video index.
-- Local dev: `netlify dev` (plain `vite` has no `/api/chat`).
+## Reference library (References panel)
+- Searchable, tagged library of playable reference clips. Table `reference_clips` (title, category, tags[], notes, source youtube|drive|upload|url, url, drive_id, start_sec/end_sec). Uploads go to the public storage bucket `references` (≤50 MB on the free plan).
+- Search matches title, category, notes and `#tags`; tag chips filter (AND). `/` focuses search, Esc clears.
+- Drive / upload / URL refs can be dragged onto the timeline (added to the clip bin under "References"). YouTube refs play in the panel only.
+- The old AI chat panel was removed (see git history, PR #1).
