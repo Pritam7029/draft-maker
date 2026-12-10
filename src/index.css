@@ -51,3 +51,19 @@ main { flex: 1; display: flex; min-height: 0; }
 .reply { margin-left: 8px; padding-left: 6px; border-left: 1px solid #333949; }
 .auth { max-width: 340px; margin: 15vh auto; text-align: center; }
 .auth form { display: flex; flex-direction: column; gap: 8px; }
+/* AI chat panel */
+.chat { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.chat-head { display: flex; gap: 6px; align-items: center; padding: 6px 10px; border-bottom: 1px solid #262b36; }
+.chat-setup { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #262b36; font-size: 12px; }
+.chat-setup label { display: flex; flex-direction: column; gap: 3px; }
+.chat-setup textarea { resize: vertical; }
+.chat-log { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.chat-quick { display: flex; flex-direction: column; gap: 6px; }
+.chat-quick button { text-align: left; }
+.msg { max-width: 92%; padding: 6px 9px; border-radius: 8px; background: #171a21; border: 1px solid #2a2f3c; }
+.msg.user { align-self: flex-end; background: #233257; border-color: #2f4374; }
+.msg p { margin: 0; white-space: pre-wrap; }
+.msg .pinned { display: block; margin-top: 4px; font-size: 11px; color: #e6b422; }
+.chat-err { padding: 4px 10px; font-size: 12px; }
+.chat-input { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid #262b36; }
+.chat-input textarea { flex: 1; resize: none; }

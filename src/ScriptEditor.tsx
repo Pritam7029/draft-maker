@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import Highlight from '@tiptap/extension-highlight'
 import { CommentMark } from './lib/commentMark'
@@ -8,6 +9,21 @@ import type { Comment, Script } from './lib/types'
 import { useApp } from './state/AppContext'
 
 const now = () => new Date().toISOString()
+
+/** Find `quote` in the doc (whitespace-insensitive, may span bold/italic runs) and return its range. */
+function findQuote(doc: PMNode, quote: string): { from: number; to: number } | null {
+  let text = ''
+  const pos: number[] = []
+  doc.descendants((node, p) => {
+    if (node.isText && node.text) for (let i = 0; i < node.text.length; i++) { text += node.text[i]; pos.push(p + i) }
+    else if (node.isBlock && text) { text += ' '; pos.push(-1) }
+  })
+  const esc = quote.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
+  const m = esc && new RegExp(esc).exec(text)
+  if (!m) return null
+  const from = pos[m.index], to = pos[m.index + m[0].length - 1] + 1
+  return from >= 0 && to > from ? { from, to } : null
+}
 
 export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s: Script) => void }) {
   const [comments, setComments] = useState<Comment[]>([])
@@ -112,17 +128,10 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     scriptApi.current = {
       getText: () => editor.getText(),
       addComment: async (quote, body, author) => {
-        let range: { from: number; to: number } | null = null
-        editor.state.doc.descendants((node, pos) => {
-          if (range || !node.isText || !node.text) return !range
-          const i = node.text.indexOf(quote)
-          if (i >= 0) range = { from: pos + i, to: pos + i + quote.length }
-          return true
-        })
-        if (!range) return false
-        const r = range as { from: number; to: number }
+        const r = findQuote(editor.state.doc, quote)
+        if (!r) return false
         const id = crypto.randomUUID()
-        const c: Comment = { id, script_id: script.id, quote, body, author, resolved: false, replies: [], created_at: now() }
+        const c: Comment = { id, script_id: script.id, quote: editor.state.doc.textBetween(r.from, r.to, ' '), body, author, resolved: false, replies: [], created_at: now() }
         await store.saveComment(c)
         editor.chain().setTextSelection(r).setMark('comment', { commentId: id }).run()
         setComments((cs) => [...cs, c])
