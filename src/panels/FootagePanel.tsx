@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { insertClip } from '../timeline/ops'
-import { clipUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, setLocalUrl, signedIn, signIn } from '../timeline/drive'
+import { clipUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, setLocalUrl, signedIn, signIn } from '../timeline/drive'
 import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
 import { Filmstrip } from '../timeline/Filmstrip'
+import { Spinner, useVideoLoading } from '../timeline/Loading'
+import { driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
 
 /** Footage bin: Drive folder/file links (or local files), clip list, source player with in/out marks. */
 export function FootagePanel() {
@@ -19,7 +21,10 @@ export function FootagePanel() {
   const [, rerender] = useState(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { ensureServiceWorker().then(() => rerender((n) => n + 1)) }, [])
+  useEffect(() => { ensureProxies(); ensureServiceWorker().then(() => rerender((n) => n + 1)) }, [])
+  const px = useProxies()
+  // Make the 360p copy of the clip you're looking at first
+  useEffect(() => { const c = data.clips.find((x) => x.id === sel); if (c) requestProxy(c, () => originalUrl(c), true) }, [sel])
 
   const refresh = async (src: FootageSource) => {
     try {
@@ -127,6 +132,25 @@ export function FootagePanel() {
       <div className="fp-split">
         <div className="fp-list">
           {data.clips.length > 0 && <input className="fp-filter" placeholder={`Search ${data.clips.length} clips…`} value={filter} onChange={(e) => setFilter(e.target.value)} />}
+          {px.supported && data.clips.some((c) => proxyKey(c)) && (() => {
+            const keys = data.clips.map(proxyKey).filter(Boolean) as string[]
+            const done = keys.filter((k) => px.byKey[k]?.status === 'done').length
+            const busy = keys.filter((k) => px.byKey[k] && px.byKey[k].status !== 'done' && px.byKey[k].status !== 'error').length
+            return (
+              <div className="fp-quality">
+                <div className="seg" title="360p copies load fast; Original streams the full file from Drive">
+                  <button className={px.useProxies ? 'on' : ''} onClick={() => setUseProxies(true)}>360p</button>
+                  <button className={!px.useProxies ? 'on' : ''} onClick={() => setUseProxies(false)}>Original</button>
+                </div>
+                <span className="muted small">{done}/{keys.length} ready{busy ? ` · ${busy} in queue` : ''}</span>
+                <span className="spacer" />
+                {busy ? <button className="ghost small" onClick={cancelAllProxies}>Stop</button>
+                  : done < keys.length && <button className="ghost small" title="Convert every clip to 360p in the background, one at a time"
+                    onClick={() => data.clips.forEach((c) => requestProxy(c, () => originalUrl(c)))}>Make all 360p</button>}
+                {done > 0 && !busy && <button className="ghost small" title="Delete the 360p copies stored in this browser" onClick={() => { if (confirm('Delete all 360p copies from this browser?')) clearProxies() }}>Clear</button>}
+              </div>
+            )
+          })()}
           {data.clips.length === 0 && (
             <div className="muted fp-empty">
               <p>Paste a Drive folder link above to pull in its videos, or click Files to add videos from this computer.</p>
@@ -139,7 +163,7 @@ export function FootagePanel() {
                 const p: ClipDrag = { clipId: c.id, in: 0, out: c.duration ?? 5 }
                 e.dataTransfer.setData(DND_CLIP, JSON.stringify(p)); e.dataTransfer.effectAllowed = 'copy'
               }}>
-              {c.thumb ? <img src={c.thumb} referrerPolicy="no-referrer" alt="" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} /> : <span className="fp-thumb" />}
+              <Thumb src={c.thumb} state={proxyKey(c) ? px.byKey[proxyKey(c)!] : undefined} />
               <div className="fp-meta">
                 <div className="fp-name" title={c.name}>{c.name}</div>
                 <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · needs relink' : ''}</div>
@@ -160,6 +184,20 @@ export function FootagePanel() {
         {selected && <SourcePlayer key={selected.id} clip={selected} />}
       </div>
     </div>
+  )
+}
+
+/** Clip thumbnail with a loading shimmer, plus the 360p status (progress bar / badge). */
+function Thumb({ src, state }: { src?: string; state?: { status: string; progress: number; error?: string } }) {
+  const [ok, setOk] = useState<'loading' | 'ok' | 'bad'>(src ? 'loading' : 'bad')
+  return (
+    <span className={`thumb ${ok}`}>
+      {src && ok !== 'bad' && <img src={src} referrerPolicy="no-referrer" alt="" draggable={false} onLoad={() => setOk('ok')} onError={() => setOk('bad')} />}
+      {state?.status === 'done' && <b className="q-badge">360p</b>}
+      {state?.status === 'queued' && <b className="q-badge muted">queued</b>}
+      {state?.status === 'error' && <b className="q-badge err" title={state.error}>!</b>}
+      {state?.status === 'working' && <i className="q-bar" style={{ width: `${Math.round(state.progress * 100)}%` }} />}
+    </span>
   )
 }
 
@@ -196,9 +234,17 @@ function SourcePlayer({ clip }: { clip: Clip }) {
   const [range, setRange] = useState<{ in: number; out: number } | null>(null)
   const [now, setNow] = useState(0)
   const [err, setErr] = useState('')
+  const px = useProxies()
   const url = clipUrl(clip)
+  const pk = proxyKey(clip)
+  const pstate = pk ? px.byKey[pk] : undefined
+  const fast = clip.origin !== 'drive' || pstate?.status === 'done' && px.useProxies
   const dur = clip.duration ?? 0
   const chunks = clip.chunks ?? []
+  const loading = useVideoLoading(v, url)
+  // When the 360p copy arrives the source switches: keep the same position
+  const keepT = useRef(0)
+  useEffect(() => { setErr('') }, [url])
 
   const onMeta = () => {
     const d = v.current?.duration
@@ -206,7 +252,7 @@ function SourcePlayer({ clip }: { clip: Clip }) {
       tl.update((x) => ({ ...x, clips: x.clips.map((c) => (c.id === clip.id ? { ...c, duration: d, width: c.width ?? v.current!.videoWidth, height: c.height ?? v.current!.videoHeight } : c)) }))
   }
   const t = () => v.current?.currentTime ?? 0
-  const seek = (x: number) => { const el = v.current; if (el && el.paused) el.currentTime = x }
+  const seek = (x: number) => { const el = v.current; if (el && el.paused && !el.seeking && el.readyState >= 1) el.currentTime = x }
   const markIn = () => setRange((r) => ({ in: t(), out: r && r.out > t() ? r.out : Math.min(dur, t() + 5) }))
   const markOut = () => setRange((r) => ({ in: r && r.in < t() ? r.in : Math.max(0, t() - 5), out: t() }))
   const grab = (n: number) => { const a = t(); setRange({ in: a, out: Math.min(dur || a + n, a + n) }) }
@@ -221,6 +267,7 @@ function SourcePlayer({ clip }: { clip: Clip }) {
     const el = v.current
     if (!el) return
     setNow(el.currentTime)
+    keepT.current = el.currentTime
     if (valid && !el.paused && el.currentTime >= valid.out) el.currentTime = valid.in
   }
 
@@ -237,11 +284,17 @@ function SourcePlayer({ clip }: { clip: Clip }) {
       else if (k === ' ') { e.preventDefault(); v.current?.paused ? v.current.play() : v.current?.pause() }
     }}>
       {url ? (
-        <video ref={v} src={url} controls preload="metadata" onLoadedMetadata={onMeta} onTimeUpdate={onTime}
-          onError={() => setErr('Could not play this file in the browser (check sharing, or the codec may be unsupported, e.g. ProRes).')} />
+        <div className="vid-wrap">
+          <video ref={v} src={url} controls preload={fast ? 'auto' : 'metadata'} onLoadedMetadata={() => { onMeta(); if (keepT.current && v.current) v.current.currentTime = keepT.current }} onTimeUpdate={onTime}
+            onError={async () => setErr((url && await driveError(url)) || 'Could not play this file in the browser (check sharing, or the codec may be unsupported, e.g. ProRes).')} />
+          {loading && !err && <Spinner label={fast ? 'Loading…' : 'Loading original from Drive…'} />}
+          {pstate && pstate.status !== 'done' && pstate.status !== 'error' && px.useProxies && (
+            <div className="q-note">{pstate.status === 'queued' ? '360p copy queued' : `Making 360p copy · ${Math.round(pstate.progress * 100)}%`}</div>
+          )}
+        </div>
       ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'Click Files and pick this file again to relink it.' : 'Add an API key or sign in to play.'}</div>}
       {err && <div className="err small">{err}</div>}
-      <Filmstrip clipId={clip.id} url={url} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
+      <Filmstrip clipId={clip.id} url={fast ? url : null} waiting={!fast ? (pstate?.status === 'working' ? `Filmstrip after 360p copy · ${Math.round(pstate.progress * 100)}%` : 'Filmstrip appears once the 360p copy is ready') : undefined} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
       <div className="fp-io">
         <button onClick={markIn} title="Mark in (I)">In</button>
         <button onClick={markOut} title="Mark out (O)">Out</button>

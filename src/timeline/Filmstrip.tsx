@@ -5,7 +5,16 @@ const N = 14
 const cache = new Map<string, string[]>()
 
 /** Grab N evenly spaced frames from a video (same-origin URLs only; cross-origin leaves the strip blank). */
-async function frames(key: string, url: string, dur: number): Promise<string[]> {
+let chain: Promise<unknown> = Promise.resolve()
+/** Filmstrips are built one at a time so they don't compete for bandwidth. */
+function frames(key: string, url: string, dur: number): Promise<string[]> {
+  if (cache.has(key)) return Promise.resolve(cache.get(key)!)
+  const job = chain.then(() => buildFrames(key, url, dur))
+  chain = job.catch(() => {})
+  return job
+}
+
+async function buildFrames(key: string, url: string, dur: number): Promise<string[]> {
   if (cache.has(key)) return cache.get(key)!
   const v = document.createElement('video')
   v.muted = true; v.preload = 'auto'; v.src = url
@@ -28,19 +37,21 @@ async function frames(key: string, url: string, dur: number): Promise<string[]> 
  * Filmstrip range picker: hover to scrub the source video, click-drag across the strip to pick a chunk,
  * then drag the highlighted chunk straight onto the timeline.
  */
-export function Filmstrip({ clipId, url, dur, range, onRange, onSeek, current }: {
-  clipId: string; url: string | null; dur: number; range: { in: number; out: number } | null
+export function Filmstrip({ clipId, url, dur, range, onRange, onSeek, current, waiting }: {
+  clipId: string; url: string | null; dur: number; waiting?: string; range: { in: number; out: number } | null
   onRange: (r: { in: number; out: number } | null) => void; onSeek: (t: number) => void; current: number
 }) {
   const el = useRef<HTMLDivElement>(null)
   const [thumbs, setThumbs] = useState<string[]>([])
   const [hover, setHover] = useState<number | null>(null)
+  const [building, setBuilding] = useState(false)
 
   useEffect(() => {
     setThumbs([])
     if (!url || !dur) return
     let live = true
-    frames(clipId, url, dur).then((f) => live && setThumbs(f)).catch(() => {})
+    setBuilding(!cache.has(clipId))
+    frames(clipId, url, dur).then((f) => live && setThumbs(f)).catch(() => {}).finally(() => live && setBuilding(false))
     return () => { live = false }
   }, [clipId, url, dur])
 
@@ -70,11 +81,12 @@ export function Filmstrip({ clipId, url, dur, range, onRange, onSeek, current }:
   const payload: ClipDrag | null = range && range.out - range.in > 0.05 ? { clipId, in: range.in, out: range.out } : null
   return (
     <div className="strip" ref={el} onPointerDown={down}
-      onPointerMove={(e) => { if (e.buttons) return; const t = tAt(e.clientX); setHover(t); onSeek(t) }}
+      onPointerMove={(e) => { if (e.buttons) return; const t = tAt(e.clientX); setHover(t); if (url) onSeek(t) }}
       onPointerLeave={() => setHover(null)}>
       <div className="strip-frames">
-        {thumbs.length ? thumbs.map((s, i) => <img key={i} src={s} alt="" draggable={false} />) : <div className="strip-blank" />}
+        {thumbs.length ? thumbs.map((s, i) => <img key={i} src={s} alt="" draggable={false} />) : <div className={`strip-blank ${building || waiting ? 'shimmer' : ''}`} />}
       </div>
+      {(building || (waiting && !thumbs.length)) && <span className="strip-msg">{building ? 'Building filmstrip…' : waiting}</span>}
       {range && (
         <div className="strip-sel" style={{ left: pct(range.in), width: pct(range.out - range.in) }}
           draggable={!!payload} title="Drag this chunk onto the timeline"

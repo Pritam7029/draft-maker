@@ -1,3 +1,4 @@
+import { proxyUrl } from './proxy'
 import type { Clip, FootageSource } from './types'
 
 /**
@@ -167,6 +168,14 @@ export const hasLocalUrl = (clipId: string) => localUrls.has(clipId)
 
 /** URL a <video> element can play for this clip, or null if not playable yet. */
 export function clipUrl(c: Clip | undefined): string | null {
+  if (!c) return null
+  const px = proxyUrl(c)
+  if (px) return px
+  return originalUrl(c)
+}
+
+/** URL of the original (full-quality) file. */
+export function originalUrl(c: Clip | undefined): string | null {
   if (!c) return null
   if (c.origin === 'local') return localUrls.get(c.id) ?? null
   if (c.origin === 'url') return c.url ?? null

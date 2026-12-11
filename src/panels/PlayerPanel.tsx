@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
-import { clipUrl, ensureServiceWorker } from '../timeline/drive'
+import { clipUrl, ensureServiceWorker, originalUrl } from '../timeline/drive'
+import { driveError, ensureProxies, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
+import { Spinner, useVideoLoading } from '../timeline/Loading'
 import { clipEnd, fmtTime, totalDuration, type TLClip } from '../timeline/types'
 
 let mounted = 0
@@ -18,12 +20,26 @@ export function PlayerPanel() {
   const loadedSrc = useRef<string | null>(null)
   const [, rerender] = useState(0)
   const [showText, setShowText] = useState(true)
+  const [playErr, setPlayErr] = useState('')
 
-  useEffect(() => { mounted++; ensureServiceWorker().then(() => rerender((n) => n + 1)); return () => { mounted-- } }, [])
+  useEffect(() => { mounted++; ensureProxies(); ensureServiceWorker().then(() => rerender((n) => n + 1)); return () => { mounted-- } }, [])
 
   const byId = new Map(data.clips.map((c) => [c.id, c]))
   const act = activeAt(data.video, playhead)
+  const px = useProxies()
   const src = act ? clipUrl(byId.get(act.clipId)) : null
+  const loading = useVideoLoading(v, src)
+  // Clips on the timeline get their 360p copy first, in timeline order
+  const order = [...data.video].sort((a, b) => a.start - b.start).map((c) => c.clipId).join(',')
+  useEffect(() => {
+    for (const id of new Set(order.split(',').filter(Boolean))) { const c = byId.get(id); if (c) requestProxy(c, () => originalUrl(c)) }
+  }, [order])
+  // Preload the next clip (only when it's a fast local/360p file, so it doesn't steal bandwidth)
+  const next = act ? [...data.video].sort((a, b) => a.start - b.start).find((c) => c.start >= clipEnd(act) - 1e-3) : undefined
+  const nextClip = next ? byId.get(next.clipId) : undefined
+  const nextSrc = nextClip && (nextClip.origin !== 'drive' || (px.useProxies && px.byKey[proxyKey(nextClip) ?? '']?.status === 'done')) ? clipUrl(nextClip) : null
+  const actClip = act ? byId.get(act.clipId) : undefined
+  const actState = actClip && proxyKey(actClip) ? px.byKey[proxyKey(actClip)!] : undefined
   const line = data.script.find((s) => playhead >= s.start && playhead < s.start + s.dur)
   const refNow = (data.refs ?? []).find((s) => playhead >= s.start && playhead < s.start + s.dur)
 
@@ -78,7 +94,11 @@ export function PlayerPanel() {
   return (
     <div className="panel-body col player">
       <div className="pl-screen" onClick={() => tl.setPlaying(!playing)}>
-        <video ref={v} playsInline style={{ visibility: act && src ? 'visible' : 'hidden' }} />
+        <video ref={v} playsInline preload="auto" style={{ visibility: act && src ? 'visible' : 'hidden' }}
+          onError={async () => { const m = src && await driveError(src); setPlayErr(m || 'This clip could not be played.') }} onLoadedData={() => setPlayErr('')} />
+        {playErr && act && <div className="pl-gap err small pl-err">{playErr}</div>}
+        {nextSrc && nextSrc !== src && <video key={nextSrc} src={nextSrc} preload="auto" muted className="preload" onLoadedData={(e) => { if (next) e.currentTarget.currentTime = next.in }} />}
+        {act && src && loading && !playErr && <Spinner label={actState?.status === 'done' && px.useProxies ? 'Loading…' : actState?.status === 'working' ? `Loading original · 360p copy ${Math.round(actState.progress * 100)}%` : 'Loading original from Drive…'} />}
         {!act && <div className="pl-gap muted">{data.video.length ? '' : 'Timeline preview'}</div>}
         {act && !src && <div className="pl-gap muted">Clip not playable here (add API key / relink)</div>}
         {showText && line && <div className="pl-caption">{line.text}</div>}
