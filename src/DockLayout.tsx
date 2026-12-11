@@ -46,7 +46,7 @@ export function DockLayout({ onApi }: { onApi: (api: DockviewApi) => void }) {
       if (p) p.api.setActive()
       else if (PANELS[id]) e.api.addPanel({ id, component: id, title: PANELS[id].title, floating: { width: 480, height: 420 } })
     })
-    onApi(e.api)
+    onApi(e.api); if (import.meta.env.DEV) (window as any).__dv = e.api
   }
   return <DockviewReact className="dock" theme={themeAbyss} components={components} onReady={onReady} />
 }

@@ -6,7 +6,7 @@ import { clipUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasL
 import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
 import { Filmstrip } from '../timeline/Filmstrip'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
-import { driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
+import { autoProxies, driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
 
 /** Footage bin: Drive folder/file links (or local files), clip list, source player with in/out marks. */
 export function FootagePanel() {
@@ -25,6 +25,10 @@ export function FootagePanel() {
   const px = useProxies()
   // Make the 360p copy of the clip you're looking at first
   useEffect(() => { const c = data.clips.find((x) => x.id === sel); if (c) requestProxy(c, () => originalUrl(c), true) }, [sel])
+  // Every imported clip gets a light 360p copy automatically, so playback stays smooth
+  const [swReady, setSwReady] = useState(false)
+  useEffect(() => { ensureServiceWorker().then(() => setSwReady(true)) }, [])
+  useEffect(() => { if (swReady) autoProxies(data.clips, originalUrl) }, [swReady, data.clips, px.useProxies, px.supported])
 
   const refresh = async (src: FootageSource) => {
     try {

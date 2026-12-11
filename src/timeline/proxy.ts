@@ -23,7 +23,19 @@ const set = (key: string, s: ProxyState | null) => {
   store = { ...store, byKey }; emit()
 }
 export const useProxies = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => store)
-export const proxyKey = (c: Clip) => (c.origin === 'drive' && c.driveId ? c.driveId : null)
+export const proxyKey = (c: Clip) =>
+  c.origin === 'drive' ? c.driveId || null : c.origin === 'local' || c.origin === 'url' ? `${c.origin}-${c.id}` : null
+
+/** Queue a 360p copy for every clip that doesn't have one yet (failed ones are left alone). */
+export async function autoProxies(clips: Clip[], src: (c: Clip) => string | null) {
+  await ensureProxies() // don't rebuild copies that are already saved
+  if (!store.useProxies || !store.supported) return
+  for (const c of clips) {
+    const k = proxyKey(c)
+    if (!k || store.byKey[k] || !src(c)) continue
+    requestProxy(c, () => src(c))
+  }
+}
 export function setUseProxies(on: boolean) { localStorage.setItem(PREF, String(on)); store = { ...store, useProxies: on }; emit() }
 
 /* ---------- OPFS cache ---------- */
@@ -153,8 +165,8 @@ export async function clearProxies() {
   store = { ...store, byKey: {} }; emit()
 }
 
-let inited = false
-export function ensureProxies() { if (!inited) { inited = true; initProxies() } }
+let inited: Promise<void> | null = null
+export function ensureProxies() { return (inited ??= initProxies()) }
 
 /** Plain-language version of Drive / conversion errors. */
 export function friendly(msg: string) {
