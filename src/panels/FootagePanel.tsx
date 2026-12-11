@@ -51,6 +51,11 @@ export function FootagePanel() {
       added.push({ id: crypto.randomUUID(), url: l, label: p.kind === 'folder' ? 'Folder…' : 'File…', driveId: p.id, kind: p.kind, resourceKey: p.resourceKey })
     }
     if (bad.length) setErr(`Not a Drive link: ${bad.join(', ')}`)
+    if (!getConfig().apiKey && !signedIn()) {
+      setShowCfg(true)
+      setErr('Google Drive needs an API key before it can list a folder. Paste it in the settings below (⚙), then click Add again.')
+      return
+    }
     if (!added.length) return
     tl.update((d) => ({ ...d, sources: [...d.sources, ...added] }))
     setLinks('')
@@ -116,6 +121,9 @@ export function FootagePanel() {
           {getConfig().clientId && !signedIn() && <button className="small" onClick={doSignIn}>Sign in with Google</button>}
         </div>
       )}
+      {data.sources.filter((s) => s.error).map((s) => (
+        <div key={s.id} className="fp-msg err">Couldn't load "{s.label}": {s.error} <button className="small" onClick={() => refresh(s)}>Retry</button></div>
+      ))}
       <div className="fp-split">
         <div className="fp-list">
           {data.clips.length > 0 && <input className="fp-filter" placeholder={`Search ${data.clips.length} clips…`} value={filter} onChange={(e) => setFilter(e.target.value)} />}
