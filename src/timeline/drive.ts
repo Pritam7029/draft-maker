@@ -89,6 +89,9 @@ async function api(path: string, params: Record<string, string>, resourceKeys: s
     let msg = `Drive error ${r.status}`
     try { msg = (await r.json()).error.message } catch { /* keep default */ }
     if (r.status === 404) msg += ' (is it shared as "Anyone with the link", or are you signed in?)'
+    else if (/API key not valid/i.test(msg)) msg = 'The Google API key is not valid. Check it in ⚙.'
+    else if (/has not been used|is disabled|SERVICE_DISABLED/i.test(msg)) msg = 'Turn on the Google Drive API for the Cloud project that owns this key (APIs & Services → Library → Google Drive API → Enable).'
+    else if (/referer|referrer/i.test(msg)) msg = `This API key is restricted to other websites. Add ${location.origin}/* under the key's Website restrictions.`
     throw new Error(msg)
   }
   return r.json()
