@@ -1,5 +1,6 @@
 /* Streams Google Drive videos to <video> elements with Range support.
    /drive-media/<fileId>?k=<apiKey>|t=<oauthToken>&rk=<resourceKey> */
+const CHUNK = 8 * 1024 * 1024
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', (e) => {
@@ -11,12 +12,39 @@ self.addEventListener('fetch', (e) => {
     t.searchParams.set('alt', 'media')
     t.searchParams.set('supportsAllDrives', 'true')
     const h = new Headers()
-    const range = e.request.headers.get('range')
+    const head = e.request.method === 'HEAD'
+    // HEAD: ask for 1 byte instead of downloading the whole file (saves Drive download quota)
+    let range = head ? 'bytes=0-0' : e.request.headers.get('range')
+    // Drive refuses open-ended downloads of busy public files ("download quota exceeded") but still
+    // serves bounded byte ranges, so open-ended requests are answered in 8 MB pieces (206 Partial Content).
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range || 'bytes=0-')
+    if (m && !head) {
+      const start = Number(m[1]), end = m[2] ? Number(m[2]) : Infinity
+      range = `bytes=${start}-${Math.min(end, start + CHUNK - 1)}`
+    }
     if (range) h.set('Range', range)
     const tok = u.searchParams.get('t'), key = u.searchParams.get('k'), rk = u.searchParams.get('rk')
     if (tok) h.set('Authorization', 'Bearer ' + tok)
     else if (key) t.searchParams.set('key', key)
     if (rk) h.set('X-Goog-Drive-Resource-Keys', `${id}/${rk}`)
-    return fetch(t, { headers: h })
+    // Drive's quota errors are often transient: retry twice with a short backoff
+    let r
+    for (let i = 0; ; i++) {
+      r = await fetch(t, { headers: h })
+      if (r.ok || i >= 2 || (r.status !== 403 && r.status !== 429 && r.status < 500)) break
+      await new Promise((ok) => setTimeout(ok, 800 * (i + 1)))
+    }
+    if (!r.ok) {
+      // Pass Google's reason through (e.g. "The download quota for this file has been exceeded.")
+      let msg = r.statusText
+      try { msg = (await r.json()).error.message } catch { /* keep */ }
+      return new Response(msg, { status: r.status, statusText: msg.slice(0, 120).replace(/[^\x20-\x7e]/g, ''), headers: { 'X-Drive-Error': encodeURIComponent(msg) } })
+    }
+    if (!head) return r
+    const total = (r.headers.get('content-range') || '').split('/')[1]
+    const hh = new Headers({ 'Accept-Ranges': 'bytes', 'Content-Type': r.headers.get('content-type') || 'video/mp4' })
+    if (total && total !== '*') hh.set('Content-Length', total)
+    r.body?.cancel()
+    return new Response(null, { status: 200, headers: hh })
   })())
 })
