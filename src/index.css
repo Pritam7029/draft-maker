@@ -297,3 +297,10 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .tl-item.r { background: var(--surface); border: 1px dashed var(--clip-border); color: var(--accent); cursor: pointer; }
 .tl-item.r.sel { outline: 1.5px solid #fff; }
 .pl-ref { position: absolute; top: 10px; left: 10px; font-size: 12px; color: var(--accent); background: rgba(12,12,14,.75); padding: 2px 8px; border-radius: 999px; pointer-events: none; }
+
+/* Backups page */
+.ok.bar { padding: 6px 16px; background: rgba(127,214,155,.12); color: #7fd69b; }
+.backups section h2 select { text-transform: none; letter-spacing: 0; font-size: 13px; }
+.bk-table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.bk-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.bk-table td:last-child { text-align: right; white-space: nowrap; }

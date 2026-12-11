@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import type { DockviewApi } from 'dockview-react'
 import { Auth } from './Auth'
+import { Backups } from './Backups'
 import { DockLayout, PanelsMenu } from './DockLayout'
 import { Home } from './Home'
-import { openProject, projectFromHash } from './lib/route'
+import { isBackupsHash, openBackups, openProject, projectFromHash } from './lib/route'
 import { cloud, store, supabase } from './lib/store'
 import type { Script } from './lib/types'
 import { AppContext, type AppState, type ScriptApi } from './state/AppContext'
@@ -16,9 +17,10 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [ready, setReady] = useState(!cloud)
   const [projectId, setProjectId] = useState(projectFromHash)
+  const [onBackups, setOnBackups] = useState(isBackupsHash)
 
   useEffect(() => {
-    const on = () => setProjectId(projectFromHash())
+    const on = () => { setProjectId(projectFromHash()); setOnBackups(isBackupsHash()) }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
   }, [])
@@ -34,6 +36,7 @@ export default function App() {
   // Login is bypassed for now (VITE_REQUIRE_LOGIN=true turns it back on)
   if (cloud && requireLogin && !session) return <Auth />
   const signOut = supabase && session ? () => supabase!.auth.signOut() : undefined
+  if (onBackups) return <Backups key={location.hash} />
   return projectId ? <Workspace key={projectId} projectId={projectId} signOut={signOut} /> : <Home signOut={signOut} />
 }
 
@@ -75,6 +78,7 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
           {current && <button onClick={toggleDone}>{done ? 'Reopen' : 'Mark done'}</button>}
           <span className="spacer" />
           <PanelsMenu api={dock} />
+          {cloud && <button onClick={() => openBackups(projectId)} title="Version history and backups">History</button>}
           {!cloud && <span className="muted">Local mode</span>}
           {signOut && <button onClick={signOut}>Sign out</button>}
         </header>

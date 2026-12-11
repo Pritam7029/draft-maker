@@ -36,3 +36,9 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - Search matches title, category, notes and `#tags`; tag chips filter (AND). `/` focuses search, Esc clears.
 - Drive / upload / URL refs can be dragged onto the timeline (added to the clip bin under "References"). YouTube refs play in the panel only.
 - The old AI chat panel was removed (see git history, PR #1).
+
+## Backups (no data loss)
+- **Version history:** a database trigger saves every insert/update/delete of scripts, comments, timelines, references and team members into `history` (autosaves within 2 min are merged). The app can read it but never edit or delete it.
+- **Daily zip:** edge function `supabase/functions/backup` zips all tables, history and uploaded files into the private `backups` bucket at 02:00 IST (pg_cron). Daily for 90 days, then one per month forever.
+- **Restore:** Backups page (`#/backups`, or **History** in a project): restore any script/timeline version, undelete items, download a zip, or restore a whole zip.
+- Setup: run `supabase/migrations/20261211_*.sql`, deploy the `backup` function.

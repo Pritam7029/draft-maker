@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { openProject } from './lib/route'
+import { openBackups, openProject } from './lib/route'
 import { parseScriptFile } from './lib/parse'
 import { cloud, store } from './lib/store'
 import type { Member, Script } from './lib/types'
@@ -115,6 +115,7 @@ export function Home({ signOut }: { signOut?: () => void }) {
         <button onClick={() => create()} disabled={busy}>Blank project</button>
         <input ref={fileInput} type="file" hidden accept=".docx,.pdf,.txt"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) create(f); e.target.value = '' }} />
+        {cloud && <button onClick={() => openBackups()} title="Version history and backups">Backups</button>}
         {!cloud && <span className="muted">Local mode</span>}
         {signOut && <button onClick={signOut}>Sign out</button>}
       </header>
