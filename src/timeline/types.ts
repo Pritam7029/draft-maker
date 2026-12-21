@@ -38,6 +38,35 @@ export interface TLScript { id: string; text: string; start: number; dur: number
 /** A reference placed on the reference track (title/tags copied so export works offline). */
 export interface TLRef { id: string; refId: string; title: string; tags: string[]; start: number; dur: number }
 
+/** Motion-graphics plan item (MG track). `preset` names an After Effects preset from the studio library. */
+export const MG_TYPES = [
+  'Title / Lower third', 'Photo pop-up', 'Map', 'Document / Evidence highlight',
+  'Timeline / Date card', 'Quote card', 'Transition', 'Other',
+] as const
+export type MgType = (typeof MG_TYPES)[number]
+export interface TLMg { id: string; start: number; dur: number; type: MgType; text: string; notes: string; preset?: string; asset?: string }
+
+/** Sound-design plan item (SFX / Music track). `asset` = link or library file name. */
+export const SFX_KINDS = ['SFX', 'Music', 'Ambience', 'Riser / Hit', 'Silence / Drop'] as const
+export type SfxKind = (typeof SFX_KINDS)[number]
+export interface TLSfx { id: string; start: number; dur: number; kind: SfxKind; desc: string; notes: string; asset?: string }
+
+/** Distinct, readable colours per type (used on the timeline and for Premiere clip labels). */
+export const MG_COLORS: Record<MgType, string> = {
+  'Title / Lower third': '#e8b04b', 'Photo pop-up': '#5fb8f0', Map: '#5ccf8a', 'Document / Evidence highlight': '#f07a5a',
+  'Timeline / Date card': '#b98cf0', 'Quote card': '#f0d35a', Transition: '#8f9bb3', Other: '#c9c9cf',
+}
+export const SFX_COLORS: Record<SfxKind, string> = {
+  SFX: '#ff8a65', Music: '#4dd0c8', Ambience: '#81a8e8', 'Riser / Hit': '#ef5d8f', 'Silence / Drop': '#9e9ea8',
+}
+
+/** Short tags shown on timeline blocks (the full type is in the tooltip / editor). */
+export const MG_SHORT: Record<MgType, string> = {
+  'Title / Lower third': 'TITLE', 'Photo pop-up': 'PHOTO', Map: 'MAP', 'Document / Evidence highlight': 'DOC',
+  'Timeline / Date card': 'DATE', 'Quote card': 'QUOTE', Transition: 'TRANS', Other: 'MG',
+}
+export const SFX_SHORT: Record<SfxKind, string> = { SFX: 'SFX', Music: 'MUSIC', Ambience: 'AMB', 'Riser / Hit': 'HIT', 'Silence / Drop': 'DROP' }
+
 export interface TimelineData {
   sources: FootageSource[]
   clips: Clip[]
@@ -50,14 +79,20 @@ export interface TimelineData {
   sLocked?: boolean
   rLocked?: boolean
   vMuted?: boolean
+  /** Planning tracks. Optional so timelines saved before they existed still load. */
+  mg?: TLMg[]
+  sfx?: TLSfx[]
+  mLocked?: boolean
+  aLocked?: boolean
 }
 
-export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], refs: [], fps: 25, mediaRoot: '' })
+export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], refs: [], mg: [], sfx: [], fps: 25, mediaRoot: '' })
 
 export const clipLen = (c: TLClip) => c.out - c.in
 export const clipEnd = (c: TLClip) => c.start + c.out - c.in
 export const totalDuration = (d: TimelineData) =>
-  Math.max(0, ...d.video.map(clipEnd), ...d.script.map((s) => s.start + s.dur), ...(d.refs ?? []).map((s) => s.start + s.dur))
+  Math.max(0, ...d.video.map(clipEnd), ...d.script.map((s) => s.start + s.dur), ...(d.refs ?? []).map((s) => s.start + s.dur),
+    ...(d.mg ?? []).map((s) => s.start + s.dur), ...(d.sfx ?? []).map((s) => s.start + s.dur))
 
 /** Drag payload MIME types. */
 export const DND_CLIP = 'application/x-draft-clip'

@@ -3,17 +3,26 @@ import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import {
   closeGaps, copyItems, edgesOf, editPoints, insertClip, insertScript, moveScript, moveVideo, pasteAt,
-  removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
+  removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, insertMg, insertSfx, updateMg, updateSfx, stackRows, type ClipBoard,
 } from '../timeline/ops'
-import { download, toFcpXml, toSrt } from '../timeline/export'
+import { download, mgName, sfxName, toCueSheet, toFcpXml, toSrt } from '../timeline/export'
 import { isPlayerMounted } from './PlayerPanel'
 import { DND_REF, ensureRefClip, focusRef, refRange, type Ref } from '../refs/store'
-import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
+import {
+  DND_CLIP, MG_COLORS, MG_SHORT, MG_TYPES, SFX_COLORS, SFX_KINDS, SFX_SHORT, clipEnd, fmtTime, totalDuration,
+  type ClipDrag, type MgType, type SfxKind, type TimelineData, type TLClip, type TLMg, type TLRef, type TLScript, type TLSfx,
+} from '../timeline/types'
 
-type Kind = 'v' | 's' | 'r'
-type Item = TLClip | TLScript | TLRef
+/** v = A-roll, s = script, r = refs, m = motion graphics, a = sound design */
+type Kind = 'v' | 's' | 'r' | 'm' | 'a'
+type Item = TLClip | TLScript | TLRef | TLMg | TLSfx
+type DurItem = TLScript | TLRef | TLMg | TLSfx
 type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item> }
-const listKey = (k: 'v' | 's' | 'r') => (k === 'v' ? 'video' : k === 's' ? 'script' : 'refs') as 'video' | 'script' | 'refs'
+const listKey = (k: Kind) => ({ v: 'video', s: 'script', r: 'refs', m: 'mg', a: 'sfx' } as const)[k]
+const allItems = (d: TimelineData): Item[] => [...d.video, ...d.script, ...d.refs, ...(d.mg ?? []), ...(d.sfx ?? [])]
+/** Preset names offered in the MG editor (free text is allowed too). */
+const MG_PRESETS = ['Photo pop-up', 'Lower third', 'Title card', 'Map zoom', 'Document highlight', 'Date card', 'Quote card', 'Glitch transition']
+const PLAN_ROW = 22 // px per stacked row on the MG / sound lanes
 type Menu = { x: number; y: number; t: number } | null
 const HEAD = 76 // px of track header
 let clipboard: ClipBoard | null = null
@@ -32,6 +41,7 @@ export function TimelinePanel() {
   const [hoverX, setHoverX] = useState<number | null>(null)
   const [showExport, setShowExport] = useState(false)
   const [dropHint, setDropHint] = useState<Kind | null>(null)
+  const [inspect, setInspect] = useState<string | null>(null) // MG / sound item open in the editor
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
@@ -100,6 +110,8 @@ export function TimelinePanel() {
             video: d.video.map((x) => { const o = drag.orig.get(x.id) as TLClip | undefined; return o ? { ...o, start: o.start + delta } : x }),
             script: d.script.map((x) => { const o = drag.orig.get(x.id) as TLScript | undefined; return o ? { ...o, start: o.start + delta } : x }),
             refs: d.refs.map((x) => { const o = drag.orig.get(x.id) as TLRef | undefined; return o ? { ...o, start: o.start + delta } : x }),
+            mg: (d.mg ?? []).map((x) => { const o = drag.orig.get(x.id) as TLMg | undefined; return o ? { ...o, start: o.start + delta } : x }),
+            sfx: (d.sfx ?? []).map((x) => { const o = drag.orig.get(x.id) as TLSfx | undefined; return o ? { ...o, start: o.start + delta } : x }),
           }
         }
         if (drag.kind === 'v') {
@@ -116,12 +128,12 @@ export function TimelinePanel() {
           }
           return { ...d, video: d.video.map((x) => (x.id === o.id ? n : x)) }
         }
-        const o = drag.orig.get(drag.id) as TLScript | TLRef
-        let n: TLScript | TLRef
+        const o = drag.orig.get(drag.id) as DurItem
+        let n: DurItem
         if (drag.mode === 'l') { const s = Math.min(Math.max(0, sn(o.start + dt)), o.start + o.dur - 0.3); n = { ...o, start: s, dur: o.dur + (o.start - s) } }
         else n = { ...o, dur: Math.max(0.3, sn(o.start + o.dur + dt) - o.start) }
-        const key = listKey(drag.kind) as 'script' | 'refs'
-        return { ...d, [key]: (d[key] as (TLScript | TLRef)[]).map((x) => (x.id === o.id ? n : x)) }
+        const key = listKey(drag.kind) as 'script' | 'refs' | 'mg' | 'sfx'
+        return { ...d, [key]: ((d[key] ?? []) as DurItem[]).map((x) => (x.id === o.id ? n : x)) }
       })
     }
     const up = () => {
@@ -150,8 +162,13 @@ export function TimelinePanel() {
 
   /* ---------- helpers ---------- */
   const timeAt = (e: { clientX: number }, el: HTMLElement) => Math.max(0, (e.clientX - el.getBoundingClientRect().left) / pps)
-  const locked = (k: Kind) => (k === 'v' ? data.vLocked : k === 's' ? data.sLocked : data.rLocked)
-  const kindOf = (id: string): Kind | null => (data.video.some((x) => x.id === id) ? 'v' : data.script.some((x) => x.id === id) ? 's' : data.refs.some((x) => x.id === id) ? 'r' : null)
+  const mgs = data.mg ?? [], sfxs = data.sfx ?? []
+  const locked = (k: Kind) => ({ v: data.vLocked, s: data.sLocked, r: data.rLocked, m: data.mLocked, a: data.aLocked })[k]
+  const kindOf = (id: string): Kind | null =>
+    data.video.some((x) => x.id === id) ? 'v' : data.script.some((x) => x.id === id) ? 's' : data.refs.some((x) => x.id === id) ? 'r'
+      : mgs.some((x) => x.id === id) ? 'm' : sfxs.some((x) => x.id === id) ? 'a' : null
+  const isPlan = (id: string) => { const k = kindOf(id); return k === 'm' || k === 'a' }
+  const planSel = sel.size === 1 && isPlan([...sel][0]) ? [...sel][0] : null
   const editable = (ids: Set<string>) => new Set([...ids].filter((id) => { const k = kindOf(id); return k && !locked(k) }))
   const focus = () => root.current?.focus({ preventScroll: true })
 
@@ -171,10 +188,11 @@ export function TimelinePanel() {
       setSel(next); return
     }
     if (!sel.has(item.id)) { next = new Set([item.id]); setSel(next) }
+    if (inspect && (kind === 'm' || kind === 'a')) setInspect(item.id) // editor follows the clicked item
     if (locked(kind)) return
     const ids = mode === 'move' ? editable(next) : new Set([item.id])
     const orig = new Map<string, Item>()
-    for (const x of [...data.video, ...data.script, ...data.refs]) if (ids.has(x.id)) orig.set(x.id, x)
+    for (const x of allItems(data)) if (ids.has(x.id)) orig.set(x.id, x)
     if (!orig.has(item.id)) return
     setDrag({ mode, kind, id: item.id, x0: e.clientX, orig })
   }
@@ -212,6 +230,8 @@ export function TimelinePanel() {
       if (rowHit('.tl-lane.v')) d.video.forEach((c) => { if (clipEnd(c) > t0 && c.start < t1) next.add(c.id) })
       if (rowHit('.tl-lane.s')) d.script.forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
       if (rowHit('.tl-lane.r')) d.refs.forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
+      if (rowHit('.tl-lane.m')) (d.mg ?? []).forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
+      if (rowHit('.tl-lane.a')) (d.sfx ?? []).forEach((x) => { if (x.start + x.dur > t0 && x.start < t1) next.add(x.id) })
       setSel(next)
     }
     const up = (ev: PointerEvent) => {
@@ -230,15 +250,26 @@ export function TimelinePanel() {
     split: () => {
       const ids = editable(sel)
       // nothing selected: cut every unlocked item under the playhead
-      const target = ids.size ? ids : new Set([...(data.vLocked ? [] : data.video), ...(data.sLocked ? [] : data.script), ...(data.rLocked ? [] : data.refs)].map((x) => x.id))
+      const target = ids.size ? ids : new Set([
+        ...(data.vLocked ? [] : data.video), ...(data.sLocked ? [] : data.script), ...(data.rLocked ? [] : data.refs),
+        ...(data.mLocked ? [] : mgs), ...(data.aLocked ? [] : sfxs),
+      ].map((x) => x.id))
       tl.update((d) => splitAt(d, playhead, target))
     },
-    del: (ripple: boolean) => { const ids = editable(sel); if (ids.size) { tl.update((d) => removeItems(d, ids, ripple)); setSel(new Set()) } },
+    del: (ripple: boolean) => {
+      const ids = editable(sel)
+      if (!ids.size) return
+      tl.update((d) => removeItems(d, ids, ripple)); setSel(new Set())
+      if (inspect && ids.has(inspect)) setInspect(null)
+    },
     copy: () => { const cb = copyItems(data, sel); if (cb) { clipboard = cb; bump((n) => n + 1) } },
     cut: () => { cmd.copy(); cmd.del(true) },
     paste: () => {
       if (!clipboard) return
-      const cb = { video: data.vLocked ? [] : clipboard.video, script: data.sLocked ? [] : clipboard.script, refs: data.rLocked ? [] : clipboard.refs ?? [] }
+      const cb = {
+        video: data.vLocked ? [] : clipboard.video, script: data.sLocked ? [] : clipboard.script, refs: data.rLocked ? [] : clipboard.refs ?? [],
+        mg: data.mLocked ? [] : clipboard.mg ?? [], sfx: data.aLocked ? [] : clipboard.sfx ?? [],
+      }
       let ids: string[] = []
       tl.update((d) => { const r = pasteAt(d, cb, playhead); ids = r.ids; return r.data })
       setSel(new Set(ids))
@@ -246,13 +277,13 @@ export function TimelinePanel() {
     duplicate: () => {
       const cb = copyItems(data, sel)
       if (!cb) return
-      const items = [...data.video, ...data.script, ...data.refs].filter((x) => sel.has(x.id))
+      const items = allItems(data).filter((x) => sel.has(x.id))
       const end = Math.max(...items.map((x) => x.start + ('dur' in x ? x.dur : x.out - x.in)))
       let ids: string[] = []
       tl.update((d) => { const r = pasteAt(d, cb, end); ids = r.ids; return r.data })
       setSel(new Set(ids))
     },
-    selectAll: () => setSel(new Set([...data.video, ...data.script, ...data.refs].map((x) => x.id))),
+    selectAll: () => setSel(new Set(allItems(data).map((x) => x.id))),
     trim: (side: 'start' | 'end') => {
       if (data.vLocked) return
       let ph = playhead
@@ -270,6 +301,14 @@ export function TimelinePanel() {
     },
     zoom: (f: number) => setPps((p) => Math.min(300, Math.max(1, p * f))),
     fit: () => setPps(Math.min(300, Math.max(1, (viewW - 20) / Math.max(total, 1)))),
+  }
+
+  /** Add an MG / sound item at the playhead and open it in the editor. */
+  const addPlan = (k: 'm' | 'a') => {
+    if (locked(k)) return
+    let id = ''
+    tl.update((d) => { const r = k === 'm' ? insertMg(d, playhead) : insertSfx(d, playhead); id = r.id; return r.data })
+    setSel(new Set([id])); setInspect(id)
   }
 
   const addSelection = () => {
@@ -329,19 +368,34 @@ export function TimelinePanel() {
     <button className={opts.on ? 'on' : ''} disabled={opts.off} title={title} onMouseDown={(e) => e.preventDefault()} onClick={() => { f(); focus() }}>{label}</button>
   )
 
+  // Overlapping MG / sound items are stacked in sub-rows of their lane
+  const mgStack = stackRows(mgs), sfxStack = stackRows(sfxs)
+  const laneH = (rows: number) => Math.max(56, rows * PLAN_ROW + 8)
+
   const item = (kind: Kind, x: Item) => {
-    const isV = kind === 'v', isR = kind === 'r'
-    const v = x as TLClip, s = x as TLScript, rf = x as TLRef
+    const isV = kind === 'v', isR = kind === 'r', isM = kind === 'm', isA = kind === 'a'
+    const v = x as TLClip, s = x as TLScript, rf = x as TLRef, m = x as TLMg, a = x as TLSfx
     const len = isV ? v.out - v.in : s.dur
     const c = isV ? byId.get(v.clipId) : undefined
-    const label = isV ? c?.name ?? 'missing clip' : isR ? (rf.tags.length ? rf.tags.map((t) => '#' + t).join(' ') : rf.title) : s.text
+    const label = isV ? c?.name ?? 'missing clip' : isR ? (rf.tags.length ? rf.tags.map((t) => '#' + t).join(' ') : rf.title)
+      : isM ? [MG_SHORT[m.type] ?? 'MG', m.text || m.preset].filter(Boolean).join(' · ')
+      : isA ? [SFX_SHORT[a.kind] ?? 'SFX', a.desc].filter(Boolean).join(' · ') : s.text
+    const planTitle = isM ? [mgName(m), m.text && `Text: ${m.text}`, m.notes, m.asset && `Asset: ${m.asset}`]
+      : isA ? [sfxName(a), a.notes, a.asset && `Asset: ${a.asset}`] : []
+    const st = isM || isA ? (isM ? mgStack : sfxStack) : null
+    const rowH = st ? (laneH(st.rows) - 8) / st.rows : 0
+    const style: React.CSSProperties = { left: x.start * pps, width: Math.max(3, len * pps) }
+    if (st) {
+      Object.assign(style, { top: 4 + (st.row.get(x.id) ?? 0) * rowH, height: rowH - 2, bottom: 'auto', '--c': isM ? MG_COLORS[m.type] ?? '#ccc' : SFX_COLORS[a.kind] ?? '#ccc' })
+    }
     return (
       <div key={x.id} className={`tl-item ${kind} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''}`}
-        style={{ left: x.start * pps, width: Math.max(3, len * pps) }}
-        title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References` : s.text}
+        style={style}
+        title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References`
+          : st ? `${planTitle.filter(Boolean).join('\n')}\n${fmtTime(x.start)} · ${fmtTime(len)} — double-click to edit` : s.text}
         onPointerDown={(e) => { downX.current = e.clientX; onItemDown(e, kind, 'move', x) }}
         onClick={(e) => { if (isR && tool === 'select' && Math.abs(e.clientX - downX.current) < 4 && !e.shiftKey && !e.ctrlKey && !e.metaKey) focusRef(rf.refId) }}
-        onDoubleClick={() => { if (kind === 's' && !locked('s')) setEditing(x.id) }}
+        onDoubleClick={() => { if (kind === 's' && !locked('s')) setEditing(x.id); if (isM || isA) setInspect(x.id) }}
         onContextMenu={(e) => {
           e.preventDefault(); e.stopPropagation()
           if (!sel.has(x.id)) setSel(new Set([x.id]))
@@ -392,6 +446,11 @@ export function TimelinePanel() {
         <div className="grp">
           {B('+ Selected text', 'Add the text selected in the script', addSelection)}
           {B('Script → track', 'Fill the script track with every paragraph', addAllParagraphs)}
+        </div>
+        <div className="grp">
+          {B('+ MG', 'Add a motion-graphics item at the playhead and edit it', () => addPlan('m'), { off: !!data.mLocked })}
+          {B('+ Sound', 'Add a sound-design item (SFX / music) at the playhead and edit it', () => addPlan('a'), { off: !!data.aLocked })}
+          {B('Edit', 'Edit the selected MG / sound item (or double-click it)', () => planSel && setInspect(planSel), { off: !planSel, on: !!inspect })}
         </div>
         <span className="spacer" />
         <div className="grp">
@@ -502,6 +561,43 @@ export function TimelinePanel() {
               {data.refs.length === 0 && <span className="tl-empty muted">Drag references here · click a block to open it in References</span>}
             </div>
           </div>
+          <div className="tl-row" style={{ height: laneH(mgStack.rows) }}>
+            <div className="tl-head">
+              <span>MG</span>
+              <span className="trk-btns">
+                <button className={data.mLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, mLocked: !d.mLocked }))}>L</button>
+              </span>
+            </div>
+            <div className={`tl-lane m ${dropHint === 'm' ? 'hint' : ''} ${data.mLocked ? 'locked' : ''}`}
+              onPointerDown={(e) => laneDown(e, e.currentTarget)}
+              onDragOver={(e) => { if (!data.mLocked && e.dataTransfer.types.includes('text/plain') && !e.dataTransfer.types.includes(DND_CLIP) && !e.dataTransfer.types.includes(DND_REF)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDropHint('m') } }}
+              onDragLeave={() => setDropHint(null)}
+              onDrop={(e) => {
+                setDropHint(null)
+                const text = e.dataTransfer.getData('text/plain').trim()
+                if (!text) return
+                e.preventDefault(); e.stopPropagation()
+                const t = snapOn ? snap(timeAt(e, e.currentTarget), edgesOf(data, undefined, playhead), 10 / pps) : timeAt(e, e.currentTarget)
+                let id = ''
+                tl.update((d) => { const r = insertMg(d, t, { type: 'Quote card', text }); id = r.id; return r.data })
+                setSel(new Set([id])); setInspect(id)
+              }}>
+              {mgs.map((x) => item('m', x))}
+              {mgs.length === 0 && <span className="tl-empty muted">Motion graphics plan · “+ MG” adds one at the playhead · drop script text here for a quote card</span>}
+            </div>
+          </div>
+          <div className="tl-row" style={{ height: laneH(sfxStack.rows) }}>
+            <div className="tl-head">
+              <span>Sound</span>
+              <span className="trk-btns">
+                <button className={data.aLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, aLocked: !d.aLocked }))}>L</button>
+              </span>
+            </div>
+            <div className={`tl-lane a ${data.aLocked ? 'locked' : ''}`} onPointerDown={(e) => laneDown(e, e.currentTarget)}>
+              {sfxs.map((x) => item('a', x))}
+              {sfxs.length === 0 && <span className="tl-empty muted">Sound design plan (SFX, music, ambience, risers, drops) · “+ Sound” adds one at the playhead</span>}
+            </div>
+          </div>
           <div className="tl-playhead" style={{ left: HEAD + playhead * pps }} />
           {box && <div className="marquee" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}
         </div>
@@ -509,12 +605,18 @@ export function TimelinePanel() {
       {menu && (
         <div className="menu-pop tl-ctx" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
           {[
+            ...(planSel ? [['Edit details…', () => setInspect(planSel)]] : []),
             ['Cut here', () => tl.update((d) => splitAt(d, menu.t, editable(sel)))],
             ['Copy', cmd.copy], ['Cut', cmd.cut], ['Duplicate', cmd.duplicate],
             ['Paste at playhead', cmd.paste],
             ['Delete', () => cmd.del(false)], ['Ripple delete', () => cmd.del(true)],
           ].map(([l, f]) => <button key={l as string} onClick={() => { (f as () => void)(); setMenu(null); focus() }}>{l as string}</button>)}
         </div>
+      )}
+      {inspect && (mgs.some((x) => x.id === inspect) || sfxs.some((x) => x.id === inspect)) && (
+        <PlanEditor key={inspect} id={inspect} data={data} locked={!!(kindOf(inspect) === 'm' ? data.mLocked : data.aLocked)}
+          onClose={() => { setInspect(null); focus() }}
+          onDelete={() => { tl.update((d) => removeItems(d, new Set([inspect]), false)); setSel(new Set()); setInspect(null); focus() }} />
       )}
     </div>
   )
@@ -532,6 +634,7 @@ function ShortcutHelp() {
     ['S', 'Snapping on/off'], ['= / - / \\', 'Zoom in / out / fit (Ctrl+wheel)'],
     ['Drag edges', 'Trim · drag body to move · double-click script to edit · right-click for menu'],
     ['Click a ref block', 'Open and play it in References'],
+    ['+ MG / + Sound', 'Plan a motion graphic / sound cue at the playhead · double-click one to edit'],
   ]
   return (
     <div className="menu">
@@ -545,10 +648,86 @@ function ShortcutHelp() {
   )
 }
 
+const PH_KEY = 'draftmaker:export:placeholders'
+
+/** Side form for one MG / sound item. Text fields save on blur (one undo step per field). */
+function PlanEditor({ id, data, locked, onClose, onDelete }: { id: string; data: TimelineData; locked: boolean; onClose: () => void; onDelete: () => void }) {
+  const m = (data.mg ?? []).find((x) => x.id === id)
+  const a = (data.sfx ?? []).find((x) => x.id === id)
+  const it = m ?? a
+  if (!it) return null
+  const set = (patch: Partial<TLMg> & Partial<TLSfx>) => {
+    if (locked) return
+    tl.update((d) => (m ? updateMg(d, id, patch as Partial<TLMg>) : updateSfx(d, id, patch as Partial<TLSfx>)))
+  }
+  const txt = (label: string, key: 'text' | 'desc' | 'preset' | 'asset' | 'notes', ph = '', area = false) => {
+    const val = ((it as unknown as Record<string, string | undefined>)[key]) ?? ''
+    const commit = (v: string) => { if (v !== val) set({ [key]: key === 'preset' || key === 'asset' ? v.trim() || undefined : v }) }
+    return (
+      <label>{label}
+        {area
+          ? <textarea rows={3} defaultValue={val} placeholder={ph} disabled={locked} onBlur={(e) => commit(e.target.value)} />
+          : <input defaultValue={val} placeholder={ph} disabled={locked} list={key === 'preset' ? 'mg-presets' : undefined}
+              onBlur={(e) => commit(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />}
+      </label>
+    )
+  }
+  const num = (label: string, key: 'start' | 'dur') => (
+    <label>{label}
+      <input type="number" step={0.1} min={key === 'dur' ? 0.1 : 0} defaultValue={Number(it[key].toFixed(2))} disabled={locked}
+        onBlur={(e) => { const n = Number(e.target.value); if (isFinite(n) && Math.abs(n - it[key]) > 1e-3) set({ [key]: Math.max(key === 'dur' ? 0.1 : 0, n) }) }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+    </label>
+  )
+  const color = m ? MG_COLORS[m.type] : SFX_COLORS[a!.kind]
+  return (
+    <div className="plan-editor" style={{ '--c': color } as React.CSSProperties} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+      <div className="pe-head">
+        <b>{m ? 'Motion graphic' : 'Sound design'}</b>
+        {locked && <span className="muted small">track locked</span>}
+        <span className="spacer" />
+        <button title="Close" onClick={onClose}>×</button>
+      </div>
+      {m ? (
+        <label>Type
+          <select value={m.type} disabled={locked} onChange={(e) => set({ type: e.target.value as MgType })}>
+            {MG_TYPES.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+      ) : (
+        <label>Kind
+          <select value={a!.kind} disabled={locked} onChange={(e) => set({ kind: e.target.value as SfxKind })}>
+            {SFX_KINDS.map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </label>
+      )}
+      {/* keyed on timing so the fields refresh after a drag / trim on the timeline */}
+      <div className="pe-row" key={`${it.start}:${it.dur}`}>{num('Start (s)', 'start')}{num('Duration (s)', 'dur')}</div>
+      {m ? <>
+        {txt('On-screen text / content', 'text', 'e.g. 14 March 2009 — Ludhiana', true)}
+        {txt('AE preset', 'preset', 'e.g. Photo pop-up')}
+        <datalist id="mg-presets">{MG_PRESETS.map((p) => <option key={p} value={p} />)}</datalist>
+        {txt('Asset link', 'asset', 'Drive link or file name')}
+      </> : <>
+        {txt('Description', 'desc', 'e.g. camera shutter, low drone')}
+        {txt('Asset link / library file', 'asset', 'e.g. SFX/Whoosh_03.wav')}
+      </>}
+      {txt('Notes', 'notes', 'For the editor', true)}
+      <div className="pe-foot">
+        <span className="muted small">{fmtTime(it.start)} → {fmtTime(it.start + it.dur)}</span>
+        <span className="spacer" />
+        <button className="ghost danger" disabled={locked} onClick={onDelete}>Delete</button>
+      </div>
+    </div>
+  )
+}
+
 function ExportMenu({ title, onClose }: { title: string; onClose: () => void }) {
   const { data } = tl.get()
   const [root, setRoot] = useState(data.mediaRoot)
+  const [ph, setPh] = useState(() => localStorage.getItem(PH_KEY) === '1')
   const safe = title.replace(/[^\w-]+/g, '_') || 'draft'
+  const plans = (data.mg?.length ?? 0) + (data.sfx?.length ?? 0)
   return (
     <div className="menu-pop tl-export" onMouseLeave={onClose}>
       <label>Frame rate
@@ -560,12 +739,17 @@ function ExportMenu({ title, onClose }: { title: string; onClose: () => void }) 
         <input value={root} placeholder="Leave empty to relink in Premiere" onChange={(e) => setRoot(e.target.value)}
           onBlur={() => tl.update((d) => ({ ...d, mediaRoot: root.trim() }))} />
       </label>
-      <button className="primary" disabled={!data.video.length && !data.script.length && !data.refs.length}
-        onClick={() => { tl.update((d) => ({ ...d, mediaRoot: root.trim() })); download(`${safe}.xml`, toFcpXml({ ...tl.get().data, mediaRoot: root.trim() }, title)) }}>
-        Premiere Pro XML (clips, script + reference markers)
+      <label className="check" title="MG items also go on V2 (and up) as disabled colour mattes named after the MG text, so the editor sees each slot on the timeline">
+        <input type="checkbox" checked={ph} onChange={(e) => { setPh(e.target.checked); localStorage.setItem(PH_KEY, e.target.checked ? '1' : '0') }} />
+        <span>Placeholders: MG slots as colour mattes on V2</span>
+      </label>
+      <button className="primary" disabled={!data.video.length && !data.script.length && !data.refs.length && !plans}
+        onClick={() => { tl.update((d) => ({ ...d, mediaRoot: root.trim() })); download(`${safe}.xml`, toFcpXml({ ...tl.get().data, mediaRoot: root.trim() }, title, { placeholders: ph })) }}>
+        Premiere Pro XML (clips + script, ref, MG &amp; sound markers)
       </button>
+      <button disabled={!plans} onClick={() => download(`${safe}_cue-sheet.csv`, toCueSheet(data), 'text/csv')}>MG + sound cue sheet (.csv)</button>
       <button disabled={!data.script.length} onClick={() => download(`${safe}.srt`, toSrt(data), 'text/plain')}>Script as captions (.srt)</button>
-      <p className="muted small">In Premiere: File → Import the .xml. If media shows offline, right-click → Link Media and point at your footage folder.</p>
+      <p className="muted small">In Premiere: File → Import the .xml. MG and sound plans appear as sequence markers (Window → Markers) named “MG: …” / “SFX: …”. If media shows offline, right-click → Link Media and point at your footage folder.</p>
     </div>
   )
 }
