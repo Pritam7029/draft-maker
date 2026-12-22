@@ -42,3 +42,9 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - **Daily zip:** edge function `supabase/functions/backup` zips all tables, history and uploaded files into the private `backups` bucket at 02:00 IST (pg_cron). Daily for 90 days, then one per month forever.
 - **Restore:** Backups page (`#/backups`, or **History** in a project): restore any script/timeline version, undelete items, download a zip, or restore a whole zip.
 - Setup: run `supabase/migrations/20261211_*.sql`, deploy the `backup` function.
+
+## Motion graphics + sound design planning
+- Two planning tracks under Refs: **MG** (type, on-screen text, AE preset name, asset link, notes) and **Sound** (SFX / Music / Ambience / Riser-Hit / Silence-Drop, description, asset or library file, notes). Stored as optional `mg` / `sfx` arrays in the timeline JSON, so older timelines load unchanged.
+- `+ MG` / `+ Sound` add an item at the playhead and open the side editor; double-click an item (or select it and press Edit) to edit. Items can overlap (stacked in sub-rows); select, move, trim, snap, razor, copy/paste, delete and undo work as on the other tracks. Drop script text on the MG lane for a quote card.
+- Export: MG and sound items become Premiere sequence markers named `MG: <type> — <preset or text>` / `SFX: <kind> — <description>` (comment = notes + asset link). Optional "Placeholders" adds MG slots as disabled colour mattes on V2+. "MG + sound cue sheet (.csv)" exports timecodes for the team.
+- `npm run test:export` checks the XML (needs `xmllint`) and marker frames at 25 and 29.97 fps.

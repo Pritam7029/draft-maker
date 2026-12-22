@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:export": "rolldown scripts/test-export.ts --platform node --format esm -o node_modules/.tmp/test-export.mjs && node node_modules/.tmp/test-export.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

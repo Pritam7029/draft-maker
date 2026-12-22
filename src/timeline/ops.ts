@@ -1,4 +1,4 @@
-import { clipEnd, scriptDur, type TimelineData, type TLClip, type TLRef, type TLScript } from './types'
+import { clipEnd, scriptDur, type TimelineData, type TLClip, type TLMg, type TLRef, type TLScript, type TLSfx } from './types'
 
 const uid = () => crypto.randomUUID()
 type Item = { id: string; start: number; len: number }
@@ -50,7 +50,36 @@ export function insertRef(d: TimelineData, r: Omit<TLRef, 'id' | 'start'>, start
   return { ...d, refs: place(d.refs, { ...r, id: uid(), start }, (x) => x.dur) }
 }
 
-/** Remove gaps on both tracks. */
+/* ---------- Planning tracks (MG + sound) ----------
+ * Unlike A-roll/script, planning items may overlap (a music bed under a hit, a lower third over a map),
+ * so they are never rippled when placed; the panel stacks overlapping items in sub-rows. */
+export function insertMg(d: TimelineData, start: number, fields: Partial<Omit<TLMg, 'id' | 'start'>> = {}): { data: TimelineData; id: string } {
+  const item: TLMg = { id: uid(), start: Math.max(0, start), dur: 4, type: 'Title / Lower third', text: '', notes: '', ...fields }
+  return { data: { ...d, mg: [...(d.mg ?? []), item].sort((a, b) => a.start - b.start) }, id: item.id }
+}
+export function insertSfx(d: TimelineData, start: number, fields: Partial<Omit<TLSfx, 'id' | 'start'>> = {}): { data: TimelineData; id: string } {
+  const item: TLSfx = { id: uid(), start: Math.max(0, start), dur: 2, kind: 'SFX', desc: '', notes: '', ...fields }
+  return { data: { ...d, sfx: [...(d.sfx ?? []), item].sort((a, b) => a.start - b.start) }, id: item.id }
+}
+export const updateMg = (d: TimelineData, id: string, patch: Partial<TLMg>): TimelineData =>
+  ({ ...d, mg: (d.mg ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+export const updateSfx = (d: TimelineData, id: string, patch: Partial<TLSfx>): TimelineData =>
+  ({ ...d, sfx: (d.sfx ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) })
+
+/** Row index per item so overlapping items can be drawn stacked in one lane. */
+export function stackRows<T extends { id: string; start: number; dur: number }>(items: T[]): { row: Map<string, number>; rows: number } {
+  const ends: number[] = []
+  const row = new Map<string, number>()
+  for (const x of [...items].sort((a, b) => a.start - b.start || b.dur - a.dur)) {
+    let r = ends.findIndex((e) => e <= x.start + 1e-6)
+    if (r < 0) { r = ends.length; ends.push(0) }
+    ends[r] = x.start + x.dur
+    row.set(x.id, r)
+  }
+  return { row, rows: Math.max(1, ends.length) }
+}
+
+/** Remove gaps on the A-roll, script and refs tracks (MG/sound plans keep their positions). */
 export function closeGaps(d: TimelineData): TimelineData {
   let t = 0
   const video = [...d.video].sort((a, b) => a.start - b.start).map((c) => { const n = { ...c, start: t }; t += vLen(c); return n })
@@ -74,6 +103,8 @@ export const edgesOf = (d: TimelineData, exceptId?: string, playhead?: number) =
   ...d.video.filter((c) => c.id !== exceptId).flatMap((c) => [c.start, clipEnd(c)]),
   ...d.script.filter((s) => s.id !== exceptId).flatMap((s) => [s.start, s.start + s.dur]),
   ...d.refs.filter((s) => s.id !== exceptId).flatMap((s) => [s.start, s.start + s.dur]),
+  ...(d.mg ?? []).filter((s) => s.id !== exceptId).flatMap((s) => [s.start, s.start + s.dur]),
+  ...(d.sfx ?? []).filter((s) => s.id !== exceptId).flatMap((s) => [s.start, s.start + s.dur]),
 ]
 
 /* ---------- Editing ---------- */
@@ -91,7 +122,7 @@ export function splitAt(d: TimelineData, t: number, ids?: Set<string>): Timeline
     if (!hit(s.id) || t <= s.start + MIN || t >= s.start + s.dur - MIN) return [s]
     return [{ ...s, dur: t - s.start }, { ...s, id: uid(), start: t, dur: s.start + s.dur - t }]
   }
-  return { ...d, video, script: d.script.flatMap(cutDur), refs: d.refs.flatMap(cutDur) }
+  return { ...d, video, script: d.script.flatMap(cutDur), refs: d.refs.flatMap(cutDur), mg: (d.mg ?? []).flatMap(cutDur), sfx: (d.sfx ?? []).flatMap(cutDur) }
 }
 
 /** Delete items; with ripple, later items on the same track slide left to fill the hole. */
@@ -104,16 +135,21 @@ export function removeItems(d: TimelineData, ids: Set<string>, ripple: boolean):
       return shift ? { ...x, start: Math.max(0, x.start - shift) } : x
     })
   }
-  return { ...d, video: shiftFor(d.video, (c) => c.out - c.in), script: shiftFor(d.script, (s) => s.dur), refs: shiftFor(d.refs, (s) => s.dur) }
+  return {
+    ...d, video: shiftFor(d.video, (c) => c.out - c.in), script: shiftFor(d.script, (s) => s.dur), refs: shiftFor(d.refs, (s) => s.dur),
+    mg: shiftFor(d.mg ?? [], (s) => s.dur), sfx: shiftFor(d.sfx ?? [], (s) => s.dur),
+  }
 }
 
-export interface ClipBoard { video: TLClip[]; script: TLScript[]; refs: TLRef[] }
+export interface ClipBoard { video: TLClip[]; script: TLScript[]; refs: TLRef[]; mg?: TLMg[]; sfx?: TLSfx[] }
 /** Copy items, stored relative to the earliest one. */
 export function copyItems(d: TimelineData, ids: Set<string>): ClipBoard | null {
   const v = d.video.filter((x) => ids.has(x.id)), s = d.script.filter((x) => ids.has(x.id)), r = d.refs.filter((x) => ids.has(x.id))
-  if (!v.length && !s.length && !r.length) return null
-  const t0 = Math.min(...v.map((x) => x.start), ...s.map((x) => x.start), ...r.map((x) => x.start))
-  return { video: v.map((x) => ({ ...x, start: x.start - t0 })), script: s.map((x) => ({ ...x, start: x.start - t0 })), refs: r.map((x) => ({ ...x, start: x.start - t0 })) }
+  const m = (d.mg ?? []).filter((x) => ids.has(x.id)), a = (d.sfx ?? []).filter((x) => ids.has(x.id))
+  if (!v.length && !s.length && !r.length && !m.length && !a.length) return null
+  const t0 = Math.min(...[...v, ...s, ...r, ...m, ...a].map((x) => x.start))
+  const rel = <T extends { start: number }>(xs: T[]) => xs.map((x) => ({ ...x, start: x.start - t0 }))
+  return { video: rel(v), script: rel(s), refs: rel(r), mg: rel(m), sfx: rel(a) }
 }
 /** Paste (insert + ripple) at time t. Returns the new data and the pasted ids. */
 export function pasteAt(d: TimelineData, cb: ClipBoard, t: number): { data: TimelineData; ids: string[] } {
@@ -122,6 +158,12 @@ export function pasteAt(d: TimelineData, cb: ClipBoard, t: number): { data: Time
   for (const c of [...cb.video].sort((a, b) => a.start - b.start)) { const n = { ...c, id: uid(), start: t + c.start }; ids.push(n.id); out = { ...out, video: place(out.video, n, vLen) } }
   for (const s of [...cb.script].sort((a, b) => a.start - b.start)) { const n = { ...s, id: uid(), start: t + s.start }; ids.push(n.id); out = { ...out, script: place(out.script, n, sLen) } }
   for (const s of [...(cb.refs ?? [])].sort((a, b) => a.start - b.start)) { const n = { ...s, id: uid(), start: t + s.start }; ids.push(n.id); out = { ...out, refs: place(out.refs, n, (x) => x.dur) } }
+  // planning items may overlap: no ripple
+  const mg = (cb.mg ?? []).map((s) => ({ ...s, id: uid(), start: t + s.start }))
+  const sfx = (cb.sfx ?? []).map((s) => ({ ...s, id: uid(), start: t + s.start }))
+  if (mg.length) out = { ...out, mg: [...(out.mg ?? []), ...mg].sort((a, b) => a.start - b.start) }
+  if (sfx.length) out = { ...out, sfx: [...(out.sfx ?? []), ...sfx].sort((a, b) => a.start - b.start) }
+  ids.push(...mg.map((x) => x.id), ...sfx.map((x) => x.id))
   return { data: out, ids }
 }
 
@@ -139,4 +181,5 @@ export function rippleTrim(d: TimelineData, t: number, side: 'start' | 'end'): {
 
 /** Every cut point on the timeline, sorted. */
 export const editPoints = (d: TimelineData) =>
-  [...new Set([0, ...d.video.flatMap((c) => [c.start, clipEnd(c)]), ...d.script.flatMap((s) => [s.start, s.start + s.dur]), ...d.refs.flatMap((s) => [s.start, s.start + s.dur])])].sort((a, b) => a - b)
+  [...new Set([0, ...d.video.flatMap((c) => [c.start, clipEnd(c)]), ...d.script.flatMap((s) => [s.start, s.start + s.dur]), ...d.refs.flatMap((s) => [s.start, s.start + s.dur]),
+    ...(d.mg ?? []).flatMap((s) => [s.start, s.start + s.dur]), ...(d.sfx ?? []).flatMap((s) => [s.start, s.start + s.dur])])].sort((a, b) => a - b)
