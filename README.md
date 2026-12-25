@@ -42,3 +42,9 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - **Daily zip:** edge function `supabase/functions/backup` zips all tables, history and uploaded files into the private `backups` bucket at 02:00 IST (pg_cron). Daily for 90 days, then one per month forever.
 - **Restore:** Backups page (`#/backups`, or **History** in a project): restore any script/timeline version, undelete items, download a zip, or restore a whole zip.
 - Setup: run `supabase/migrations/20261211_*.sql`, deploy the `backup` function.
+
+## Claude connector
+- Edge function `supabase/functions/mcp` is a remote MCP server. Add it in Claude as a custom connector: `https://iemshfpfncitotmujnus.supabase.co/functions/v1/mcp`, sign-in method **API key**, sent as `Authorization: Bearer`.
+- Tools: list, read, create, edit and rewrite scripts; add, reply to and resolve comments. No delete tool. Every change saves the old version to `history` first.
+- Keys: only hashes are stored, in `connector_keys` (see `supabase/migrations/20261225_connector_keys.sql` to add or turn off a key). Deploy the function with JWT verification off, because it checks the key itself.
+- The editor checks for outside changes every 4 seconds. It loads them if you have no unsaved typing, and otherwise asks which version to keep.

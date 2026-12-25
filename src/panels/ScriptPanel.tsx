@@ -15,7 +15,7 @@ export function ScriptPanel() {
     )
   const rename = async (title: string) => {
     const s = { ...current, title }
-    setCurrent(s); onScriptSaved(s); await store.saveScript(s)
+    setCurrent(s); onScriptSaved(s); await store.patchScript(s.id, { title })
   }
   return (
     <div className="panel-body col">

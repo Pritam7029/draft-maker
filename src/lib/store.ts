@@ -10,6 +10,11 @@ export const cloud = !!supabase
 export interface Store {
   listScripts(): Promise<Script[]>
   saveScript(s: Script, file?: File): Promise<void>
+  getScript(id: string): Promise<Script | null>
+  /** Change only the given fields, so an old copy of the script text is never written back. */
+  patchScript(id: string, fields: Partial<Pick<Script, 'title' | 'status' | 'assignee_id'>>): Promise<void>
+  /** Save the text only if the script is still at version `base`. Returns the new version, or null if someone else changed it. */
+  saveHtml(id: string, html: string, base: string): Promise<string | null>
   deleteScript(id: string): Promise<void>
   listComments(scriptId: string): Promise<Comment[]>
   saveComment(c: Comment): Promise<void>
@@ -30,6 +35,19 @@ const localStore: Store = {
   },
   async saveScript(s) {
     write('scripts', [s, ...read<Script>('scripts').filter((x) => x.id !== s.id)])
+  },
+  async getScript(id) {
+    return read<Script>('scripts').find((x) => x.id === id) ?? null
+  },
+  async patchScript(id, fields) {
+    write('scripts', read<Script>('scripts').map((x) => (x.id === id ? { ...x, ...fields } : x)))
+  },
+  async saveHtml(id, html, base) {
+    const all = read<Script>('scripts')
+    if (all.find((x) => x.id === id)?.updated_at !== base) return null
+    const updated_at = new Date().toISOString()
+    write('scripts', all.map((x) => (x.id === id ? { ...x, html, updated_at } : x)))
+    return updated_at
   },
   async deleteScript(id) {
     write('scripts', read<Script>('scripts').filter((x) => x.id !== id))
@@ -73,6 +91,21 @@ const cloudStore = (sb: SupabaseClient): Store => ({
     }
     const { error } = await sb.from('scripts').upsert({ ...s, file_path })
     if (error) throw error
+  },
+  async getScript(id) {
+    const { data, error } = await sb.from('scripts').select('*').eq('id', id).maybeSingle()
+    if (error) throw error
+    return data as Script | null
+  },
+  async patchScript(id, fields) {
+    const { error } = await sb.from('scripts').update(fields).eq('id', id)
+    if (error) throw error
+  },
+  async saveHtml(id, html, base) {
+    const { data, error } = await sb.from('scripts').update({ html, updated_at: new Date().toISOString() })
+      .eq('id', id).eq('updated_at', base).select('updated_at')
+    if (error) throw error
+    return data[0]?.updated_at ?? null
   },
   async deleteScript(id) {
     const { error } = await sb.from('scripts').delete().eq('id', id)

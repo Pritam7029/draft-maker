@@ -59,7 +59,7 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
     if (!current) return
     const s: Script = { ...current, status: current.status === 'done' ? 'in_progress' : 'done' }
     setCurrent(s)
-    try { await store.saveScript(s) } catch (e: any) { setErr(e.message ?? String(e)) }
+    try { await store.patchScript(s.id, { status: s.status }) } catch (e: any) { setErr(e.message ?? String(e)) }
   }
 
   const ctx: AppState = useMemo(() => ({
