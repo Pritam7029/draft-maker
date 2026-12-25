@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { insertClip } from '../timeline/ops'
-import { clipUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, setLocalUrl, signedIn, signIn } from '../timeline/drive'
+import { clipUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, signedIn, signIn } from '../timeline/drive'
 import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
 import { Filmstrip } from '../timeline/Filmstrip'
+import { addUpload, removeUpload, useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
 import { autoProxies, driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
 
@@ -23,12 +24,13 @@ export function FootagePanel() {
 
   useEffect(() => { ensureProxies(); ensureServiceWorker().then(() => rerender((n) => n + 1)) }, [])
   const px = useProxies()
+  const up = useUploads(data.clips)
   // Make the 360p copy of the clip you're looking at first
   useEffect(() => { const c = data.clips.find((x) => x.id === sel); if (c) requestProxy(c, () => originalUrl(c), true) }, [sel])
   // Every imported clip gets a light 360p copy automatically, so playback stays smooth
   const [swReady, setSwReady] = useState(false)
   useEffect(() => { ensureServiceWorker().then(() => setSwReady(true)) }, [])
-  useEffect(() => { if (swReady) autoProxies(data.clips, originalUrl) }, [swReady, data.clips, px.useProxies, px.supported])
+  useEffect(() => { if (swReady) autoProxies(data.clips, originalUrl) }, [swReady, data.clips, px.useProxies, px.supported, up.version])
 
   const refresh = async (src: FootageSource) => {
     try {
@@ -78,16 +80,22 @@ export function FootagePanel() {
     return { ...d, sources: d.sources.filter((s) => s.id !== id), clips: d.clips.filter((c) => !gone.has(c.id)), video: d.video.filter((v) => !gone.has(v.clipId)) }
   })
 
+  const removeUploaded = (c: Clip) => {
+    if (!confirm(`Remove "${c.name}" from this project? Its cuts on the timeline are removed too.`)) return
+    removeUpload(c.id)
+    if (sel === c.id) setSel(null)
+    tl.update((d) => ({ ...d, clips: d.clips.filter((x) => x.id !== c.id), video: d.video.filter((v) => v.clipId !== c.id) }))
+  }
+
   const addLocal = (files: FileList) => {
     tl.update((d) => {
       const clips = [...d.clips]
       for (const f of Array.from(files)) {
         if (!f.type.startsWith('video/') && !f.type.startsWith('audio/')) continue
         let c = clips.find((x) => x.origin === 'local' && x.name === f.name) // relink by name
-        if (!c) { c = { id: crypto.randomUUID(), name: f.name, origin: 'local', mime: f.type, size: f.size, folder: 'Local files' }; clips.push(c) }
-        const url = URL.createObjectURL(f)
-        setLocalUrl(c.id, url)
-        if (!c.duration) probe(c.id, url)
+        if (!c) { c = { id: crypto.randomUUID(), name: f.name, origin: 'local', mime: f.type, size: f.size, folder: 'Uploads' }; clips.push(c) }
+        addUpload(c.id, f)
+        if (!c.duration) probe(c.id, originalUrl(c)!)
       }
       return { ...d, clips }
     })
@@ -112,7 +120,7 @@ export function FootagePanel() {
         <textarea rows={1} placeholder="Paste Google Drive folder or file links (one per line)…" value={links}
           onChange={(e) => setLinks(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addLinks() } }} />
         <button className="primary" onClick={addLinks} disabled={!links.trim()}>Add</button>
-        <button title="Add video files from this computer" onClick={() => fileInput.current?.click()}>Files</button>
+        <button title="Upload videos from this computer. They are kept in this browser." onClick={() => fileInput.current?.click()}>Upload</button>
         <button title="Google settings" className={showCfg ? 'on' : ''} onClick={() => setShowCfg(!showCfg)}>⚙</button>
         <input ref={fileInput} type="file" multiple hidden accept="video/*,audio/*" onChange={(e) => { if (e.target.files) addLocal(e.target.files); e.target.value = '' }} />
       </div>
@@ -157,7 +165,7 @@ export function FootagePanel() {
           })()}
           {data.clips.length === 0 && (
             <div className="muted fp-empty">
-              <p>Paste a Drive folder link above to pull in its videos, or click Files to add videos from this computer.</p>
+              <p>Paste a Drive folder link above to pull in its videos, or click Upload to add videos from this computer.</p>
               {!getConfig().apiKey && !getConfig().clientId && <p>Drive needs a Google API key first: click ⚙.</p>}
             </div>
           )}
@@ -170,7 +178,8 @@ export function FootagePanel() {
               <Thumb src={c.thumb} state={proxyKey(c) ? px.byKey[proxyKey(c)!] : undefined} />
               <div className="fp-meta">
                 <div className="fp-name" title={c.name}>{c.name}</div>
-                <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · needs relink' : ''}</div>
+                <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · upload again to play here' : ''}</div>
+                {up.saving[c.id] && <div className={`small ${up.saving[c.id].status === 'error' ? 'err' : 'muted'}`}>{up.saving[c.id].error ?? `Saving ${Math.round(up.saving[c.id].progress * 100)}%`}</div>}
                 {!!c.chunks?.length && (
                   <div className="chunks mini">
                     {c.chunks.map((k, i) => (
@@ -182,6 +191,7 @@ export function FootagePanel() {
                   </div>
                 )}
               </div>
+              {c.origin === 'local' && <button className="ghost small fp-del" title="Remove this upload" onClick={(e) => { e.stopPropagation(); removeUploaded(c) }}>✕</button>}
             </div>
           ))}
         </div>
@@ -296,7 +306,7 @@ function SourcePlayer({ clip }: { clip: Clip }) {
             <div className="q-note">{pstate.status === 'queued' ? '360p copy queued' : `Making 360p copy · ${Math.round(pstate.progress * 100)}%`}</div>
           )}
         </div>
-      ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'Click Files and pick this file again to relink it.' : 'Add an API key or sign in to play.'}</div>}
+      ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'This video was uploaded on another computer or browser. Click Upload and pick the same file to play it here.' : 'Add an API key or sign in to play.'}</div>}
       {err && <div className="err small">{err}</div>}
       <Filmstrip clipId={clip.id} url={fast ? url : null} waiting={!fast ? (pstate?.status === 'working' ? `Filmstrip after 360p copy · ${Math.round(pstate.progress * 100)}%` : 'Filmstrip appears once the 360p copy is ready') : undefined} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
       <div className="fp-io">

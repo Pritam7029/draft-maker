@@ -163,7 +163,9 @@ export function ensureServiceWorker(): Promise<boolean> {
 }
 
 const localUrls = new Map<string, string>()
-export const setLocalUrl = (clipId: string, url: string) => localUrls.set(clipId, url)
+export function setLocalUrl(clipId: string, url: string | null) {
+  if (url) localUrls.set(clipId, url); else localUrls.delete(clipId)
+}
 export const hasLocalUrl = (clipId: string) => localUrls.has(clipId)
 
 /** URL a <video> element can play for this clip, or null if not playable yet. */
