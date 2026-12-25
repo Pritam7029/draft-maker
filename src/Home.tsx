@@ -61,12 +61,12 @@ export function Home({ signOut }: { signOut?: () => void }) {
     finally { setBusy(false) }
   }
 
-  const save = async (s: Script) => {
-    setProjects((xs) => xs && xs.map((x) => (x.id === s.id ? s : x)))
-    try { await store.saveScript(s) } catch (e: any) { setErr(e.message ?? String(e)) }
+  const save = async (p: Script, fields: Partial<Pick<Script, 'title' | 'status' | 'assignee_id'>>) => {
+    setProjects((xs) => xs && xs.map((x) => (x.id === p.id ? { ...x, ...fields } : x)))
+    try { await store.patchScript(p.id, fields) } catch (e: any) { setErr(e.message ?? String(e)) }
   }
-  const rename = (p: Script) => { const n = prompt('Rename project', p.title); if (n?.trim()) save({ ...p, title: n.trim() }) }
-  const setStatus = (p: Script, status: Script['status']) => save({ ...p, status })
+  const rename = (p: Script) => { const n = prompt('Rename project', p.title); if (n?.trim()) save(p, { title: n.trim() }) }
+  const setStatus = (p: Script, status: Script['status']) => save(p, { status })
   const remove = async (p: Script) => {
     if (!confirm(`Delete "${p.title}" with its script, comments, footage list and timeline?`)) return
     try { await store.deleteScript(p.id); setProjects((xs) => xs && xs.filter((x) => x.id !== p.id)) }
@@ -87,7 +87,7 @@ export function Home({ signOut }: { signOut?: () => void }) {
       <div className="proj-foot" onClick={(e) => e.stopPropagation()}>
         <label className="assignee" title="Assign to a team member">
           {p.assignee_id && byId[p.assignee_id] ? <Avatar m={byId[p.assignee_id]} size={20} /> : <span className="avatar empty-av" style={{ width: 20, height: 20 }}>+</span>}
-          <select value={p.assignee_id ?? ''} onChange={(e) => save({ ...p, assignee_id: e.target.value || null })}>
+          <select value={p.assignee_id ?? ''} onChange={(e) => save(p, { assignee_id: e.target.value || null })}>
             <option value="">Unassigned</option>
             {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>

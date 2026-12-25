@@ -35,6 +35,10 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   const toggleComments = () => setShowComments((v) => { localStorage.setItem('draftmaker:comments', v ? 'hidden' : 'shown'); return !v })
   const { scriptApi } = useApp()
   const [saving, setSaving] = useState<'saved' | 'saving' | 'error'>('saved')
+  const [conflict, setConflict] = useState<Script | null>(null) // changed elsewhere while there are unsaved edits here
+  const version = useRef(script.updated_at) // version of the script this editor is based on
+  const dirty = useRef(false)
+  const busy = useRef(false)
   const saveTimer = useRef<number | undefined>(undefined)
   const scriptRef = useRef(script)
   scriptRef.current = script
@@ -53,20 +57,77 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
       onUpdate: ({ editor }) => {
         setSaving('saving')
         window.clearTimeout(saveTimer.current)
-        saveTimer.current = window.setTimeout(async () => {
-          const next = { ...scriptRef.current, html: editor.getHTML(), updated_at: now() }
-          try {
-            await store.saveScript(next)
-            onSaved(next)
-            setSaving('saved')
-          } catch {
-            setSaving('error')
-          }
-        }, 800)
+        dirty.current = true
+        saveTimer.current = window.setTimeout(() => saveRef.current(editor.getHTML()), 800)
       },
     },
     [script.id],
   )
+
+  const save = async (html: string) => {
+    if (busy.current) { saveTimer.current = window.setTimeout(() => saveRef.current(editor?.getHTML() ?? html), 300); return }
+    busy.current = true
+    try {
+      const v = await store.saveHtml(script.id, html, version.current)
+      if (v) {
+        version.current = v
+        dirty.current = !!editor && !editor.isDestroyed && editor.getHTML() !== html
+        onSaved({ ...scriptRef.current, html, updated_at: v })
+        if (!dirty.current) setSaving('saved')
+      } else {
+        const s = await store.getScript(script.id)
+        setSaving('error')
+        if (s) setConflict(s)
+      }
+    } catch {
+      setSaving('error')
+    } finally {
+      busy.current = false
+    }
+  }
+  const saveRef = useRef(save)
+  saveRef.current = save
+
+  /** Show a version that was saved elsewhere (Claude or another tab). */
+  const loadRemote = (s: Script) => {
+    if (!editor) return
+    window.clearTimeout(saveTimer.current)
+    const { from, to } = editor.state.selection
+    editor.commands.setContent(s.html, { emitUpdate: false })
+    const end = editor.state.doc.content.size
+    editor.commands.setTextSelection({ from: Math.min(from, end), to: Math.min(to, end) })
+    version.current = s.updated_at
+    dirty.current = false
+    setConflict(null)
+    setSaving('saved')
+    onSaved({ ...scriptRef.current, html: s.html, updated_at: s.updated_at })
+  }
+  const keepMine = () => {
+    if (!conflict || !editor) return
+    version.current = conflict.updated_at
+    setConflict(null)
+    setSaving('saving')
+    saveRef.current(editor.getHTML())
+  }
+
+  // Pick up changes made outside this editor every few seconds
+  const pull = async () => {
+    if (document.hidden || busy.current || conflict) return
+    try {
+      const [s, cs] = await Promise.all([store.getScript(script.id), store.listComments(script.id)])
+      setComments((old) => (JSON.stringify(old) === JSON.stringify(cs) ? old : cs))
+      if (!s || busy.current || new Date(s.updated_at).getTime() <= new Date(version.current).getTime()) return
+      if (dirty.current) setConflict(s); else loadRemote(s)
+    } catch { /* offline: try again on the next tick */ }
+  }
+  const pullRef = useRef(pull)
+  pullRef.current = pull
+  useEffect(() => {
+    const t = window.setInterval(() => pullRef.current(), 4000)
+    const on = () => { pullRef.current() }
+    window.addEventListener('focus', on)
+    return () => { window.clearInterval(t); window.removeEventListener('focus', on) }
+  }, [script.id])
 
   useEffect(() => {
     store.listComments(script.id).then(setComments)
@@ -182,6 +243,13 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
           </button>
           <span className={`save ${saving}`}>{saving === 'saving' ? 'Saving…' : saving === 'error' ? 'Save failed' : 'Saved'}</span>
         </div>
+        {conflict && (
+          <div className="err bar conflict">
+            <span>This script was changed somewhere else while you were typing.</span>
+            <button onClick={() => loadRemote(conflict)}>Load the new version</button>
+            <button onClick={keepMine}>Keep mine</button>
+          </div>
+        )}
         <EditorContent editor={editor} className="doc" />
       </div>
 
@@ -228,7 +296,7 @@ function CommentCard({ c, active, onFocus, onUpdate, onDelete }: {
       <p>{c.author && <strong>{c.author}: </strong>}{c.body}</p>
       <time>{new Date(c.created_at).toLocaleString()}</time>
       {c.replies.map((r) => (
-        <div key={r.id} className="reply"><p>{r.body}</p><time>{new Date(r.created_at).toLocaleString()}</time></div>
+        <div key={r.id} className="reply"><p>{r.author && <strong>{r.author}: </strong>}{r.body}</p><time>{new Date(r.created_at).toLocaleString()}</time></div>
       ))}
       {active && (
         <>
