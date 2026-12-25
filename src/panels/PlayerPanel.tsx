@@ -3,6 +3,7 @@ import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { clipUrl, ensureServiceWorker, originalUrl } from '../timeline/drive'
 import { driveError, ensureProxies, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
+import { useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
 import { clipEnd, fmtTime, totalDuration, type TLClip } from '../timeline/types'
 
@@ -24,6 +25,7 @@ export function PlayerPanel() {
 
   useEffect(() => { mounted++; ensureProxies(); ensureServiceWorker().then(() => rerender((n) => n + 1)); return () => { mounted-- } }, [])
 
+  useUploads(data.clips)
   const byId = new Map(data.clips.map((c) => [c.id, c]))
   const act = activeAt(data.video, playhead)
   const px = useProxies()

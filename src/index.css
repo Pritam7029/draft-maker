@@ -347,3 +347,4 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .fp-list { flex: 1 1 160px; min-width: 0; }
 .fp-player { flex: 1.4 1 220px; min-width: 0; }
 @container (max-width: 260px) { .pl-bar .small { display: none; } }
+.fp-del { margin-left: auto; flex-shrink: 0; }
