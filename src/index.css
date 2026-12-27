@@ -355,6 +355,21 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .narr .row { display: flex; gap: 6px; }
 .narr .row select { flex: 1; min-width: 0; }
 
+/* ---------- Zoomable filmstrip ---------- */
+.strip-wrap { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
+.strip { height: 52px; }
+.strip-frames { position: relative; }
+.strip-frames img { position: absolute; top: 0; flex: none; }
+.strip-blank { position: absolute; inset: 0; }
+.strip-ticks { position: absolute; left: 0; right: 0; top: 0; height: 14px; pointer-events: none; }
+.strip-ticks span { position: absolute; top: 0; font-size: 10px; padding: 0 3px; background: rgba(0,0,0,.55); border-left: 1px solid rgba(255,255,255,.7); white-space: nowrap; }
+.strip-edge { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; z-index: 1; }
+.strip-edge.l { left: -6px; } .strip-edge.r { right: -6px; }
+.strip-edge::after { content: ''; position: absolute; top: 30%; bottom: 30%; left: 3px; width: 4px; border-radius: 2px; background: var(--accent); }
+.strip-zoom { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.strip-zoom input[type=range] { width: 110px; }
+.strip-mini { position: relative; flex: 1 1 80px; min-width: 60px; height: 10px; border-radius: 5px; background: var(--surface2); cursor: grab; }
+.strip-mini i { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 5px; background: var(--accent); opacity: .8; }
 /* ---------- Script blocks ---------- */
 .unlinked { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; background: var(--accent-weak); font-size: 12px; }
 .doc.blocks { position: relative; padding: 16px 16px 40px 34px; }

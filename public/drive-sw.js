@@ -20,7 +20,9 @@ self.addEventListener('fetch', (e) => {
     const m = /^bytes=(\d+)-(\d*)$/.exec(range || 'bytes=0-')
     if (m && !head) {
       const start = Number(m[1]), end = m[2] ? Number(m[2]) : Infinity
-      range = `bytes=${start}-${Math.min(end, start + CHUNK - 1)}`
+      // ?c=<MB> asks for smaller pieces (frame grabs only need a little data around each seek)
+      const size = Number(u.searchParams.get('c')) > 0 ? Number(u.searchParams.get('c')) * 1024 * 1024 : CHUNK
+      range = `bytes=${start}-${Math.min(end, start + size - 1)}`
     }
     if (range) h.set('Range', range)
     const tok = u.searchParams.get('t'), key = u.searchParams.get('k'), rk = u.searchParams.get('rk')
