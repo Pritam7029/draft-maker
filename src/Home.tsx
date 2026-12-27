@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { openBackups, openProject } from './lib/route'
 import { parseScriptFile } from './lib/parse'
-import { cloud, store } from './lib/store'
+import { cloud, rootId, store, versionNo } from './lib/store'
 import type { Member, Script } from './lib/types'
 import { Avatar, TeamPanel } from './Team'
 
@@ -16,6 +16,13 @@ const ago = (iso: string) => {
 }
 const snippet = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim().slice(0, 140) ?? ''
 
+/** One card per project: text of its newest version, time of its latest edit. */
+const toProjects = (all: Script[]) => all.filter((s) => !s.parent_id).map((p) => {
+  const vs = all.filter((s) => rootId(s) === p.id)
+  const newest = vs.reduce((a, b) => (versionNo(b) > versionNo(a) ? b : a))
+  return { ...p, html: newest.html, updated_at: vs.map((v) => v.updated_at).sort().pop()! }
+}).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+
 /** Projects homepage. A project = one script plus its footage and timeline. */
 export function Home({ signOut }: { signOut?: () => void }) {
   const [projects, setProjects] = useState<Script[] | null>(null)
@@ -26,7 +33,7 @@ export function Home({ signOut }: { signOut?: () => void }) {
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    store.listScripts().then(setProjects).catch((e) => setErr(e.message))
+    store.listScripts().then((all) => setProjects(toProjects(all))).catch((e) => setErr(e.message))
     store.listMembers().then(setMembers).catch((e) => setErr(e.message))
   }, [])
 
@@ -68,7 +75,7 @@ export function Home({ signOut }: { signOut?: () => void }) {
   const rename = (p: Script) => { const n = prompt('Rename project', p.title); if (n?.trim()) save(p, { title: n.trim() }) }
   const setStatus = (p: Script, status: Script['status']) => save(p, { status })
   const remove = async (p: Script) => {
-    if (!confirm(`Delete "${p.title}" with its script, comments, footage list and timeline?`)) return
+    if (!confirm(`Delete "${p.title}" with all its versions, comments, footage list and timelines?`)) return
     try { await store.deleteScript(p.id); setProjects((xs) => xs && xs.filter((x) => x.id !== p.id)) }
     catch (e: any) { setErr(e.message ?? String(e)) }
   }

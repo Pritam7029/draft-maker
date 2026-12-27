@@ -25,6 +25,8 @@ const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f
 
 const LS = 'draftmaker:timeline:'
 let saveTimer: number | undefined
+let unsaved: (() => Promise<void>) | null = null // the edit waiting for saveTimer
+let saving: Promise<void> = Promise.resolve()   // writes run one after another
 
 async function load(scriptId: string) {
   undoStack = []; redoStack = []
@@ -32,6 +34,7 @@ async function load(scriptId: string) {
   emit()
   let data: TimelineData | null = null
   try {
+    await flush().catch(() => {}) // the script we came from may still have an edit waiting
     if (supabase) {
       const { data: row } = await supabase.from('timelines').select('data').eq('script_id', scriptId).maybeSingle()
       data = (row?.data as TimelineData) ?? null
@@ -48,14 +51,27 @@ function persist() {
   const { scriptId, data } = state
   if (!scriptId) return
   window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(async () => {
-    if (supabase) await supabase.from('timelines').upsert({ script_id: scriptId, data, updated_at: new Date().toISOString() })
-    else localStorage.setItem(LS + scriptId, JSON.stringify(data))
-  }, 700)
+  unsaved = async () => {
+    if (supabase) {
+      const { error } = await supabase.from('timelines').upsert({ script_id: scriptId, data, updated_at: new Date().toISOString() })
+      if (error) throw error
+    } else localStorage.setItem(LS + scriptId, JSON.stringify(data))
+  }
+  saveTimer = window.setTimeout(() => { flush().catch(() => {}) }, 700)
+}
+
+/** Save a waiting edit now, and wait for writes already on their way. Throws if the save fails. */
+function flush(): Promise<void> {
+  window.clearTimeout(saveTimer)
+  const write = unsaved
+  unsaved = null
+  if (write) saving = saving.catch(() => {}).then(write).catch((e) => { unsaved ??= write; throw e })
+  return saving
 }
 
 export const tl = {
   get: () => state,
+  flush,
   /** Change the timeline. Edits to the tracks are undoable automatically. */
   update(fn: (d: TimelineData) => TimelineData) {
     const prev = state.data, next = fn(prev)
