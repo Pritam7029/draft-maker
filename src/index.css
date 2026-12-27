@@ -349,3 +349,32 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .fp-player { flex: 1.4 1 220px; min-width: 0; }
 @container (max-width: 260px) { .pl-bar .small { display: none; } }
 .fp-del { margin-left: auto; flex-shrink: 0; }
+
+/* ---------- Script blocks ---------- */
+.unlinked { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 12px; background: var(--accent-weak); font-size: 12px; }
+.doc.blocks { position: relative; padding: 16px 16px 40px 34px; }
+.doc.blocks .tiptap { display: flex; flex-direction: column; gap: 4px; }
+.doc.blocks .tiptap > * { margin: 0; padding: 6px 84px 6px 10px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--border); min-height: 33px; }
+.doc.blocks .tiptap > ul, .doc.blocks .tiptap > ol { padding-left: 28px; }
+.doc.blocks .tiptap > hr { min-height: 0; padding: 0; height: 2px; }
+.doc.blocks .tiptap > *:hover { border-color: var(--border2); }
+.doc.blocks .tiptap > .ProseMirror-selectednode, .doc.blocks .cue.sel { border-color: var(--accent); outline: none; }
+.doc.blocks .tiptap > .react-renderer { padding: 0; background: none; border: 0; }
+.cue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 84px 4px 6px; border-radius: var(--r); background: var(--clip); border: 1px solid var(--clip-border); min-height: 33px; }
+.cue-ui { display: inline-flex; align-items: center; gap: 6px; min-width: 0; user-select: none; }
+.cue img { width: 40px; height: 23px; object-fit: cover; border-radius: 3px; }
+.cue select { max-width: 170px; padding: 1px 4px; font-size: 12px; background: transparent; border-color: transparent; text-overflow: ellipsis; }
+.cue select:hover { border-color: var(--border2); }
+.cue select option { background: var(--surface); }
+.cue-play { padding: 0 6px; font-size: 10px; background: transparent; }
+.cue-time { font-variant-numeric: tabular-nums; font-weight: 500; min-width: 90px; padding: 1px 6px; border-radius: 4px; background: rgba(12,12,14,.35); outline: none; }
+.cue-time[data-empty]::before { content: '0:30 – 0:43'; color: var(--muted); float: left; height: 0; pointer-events: none; }
+.cue.warn { border-style: dashed; border-color: var(--danger); }
+.cue.warn > .cue-ui.small { color: var(--danger); }
+.blk-ui { position: absolute; z-index: 2; }
+.blk-handle { left: 10px; width: 24px; display: grid; place-content: center; color: var(--muted); cursor: grab; user-select: none; border-radius: 4px; }
+.blk-handle:hover { background: var(--hover); color: var(--text); }
+.blk-act { right: 20px; padding-top: 4px; display: flex; gap: 2px; }
+.blk-act button { padding: 1px 6px; font-size: 12px; background: var(--surface2); color: var(--text2); }
+.blk-drop { position: absolute; left: 34px; right: 16px; height: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
+.blocks.dropping .prosemirror-dropcursor-block, .blocks.dropping .prosemirror-dropcursor-inline { display: none; }
