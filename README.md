@@ -48,3 +48,7 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - Tools: list, read, create, edit and rewrite scripts; add, reply to and resolve comments. No delete tool. Every change saves the old version to `history` first.
 - Keys: only hashes are stored, in `connector_keys` (see `supabase/migrations/20261225_connector_keys.sql` to add or turn off a key). Deploy the function with JWT verification off, because it checks the key itself.
 - The editor checks for outside changes every 4 seconds. It loads them if you have no unsaved typing, and otherwise asks which version to keep.
+
+## Hosting (Cloudflare Workers)
+- Static site: `wrangler.jsonc` serves `dist`. The GitHub repo is connected in Cloudflare (Workers & Pages → `draft-maker`), so every merge to `main` goes live. Run any database migration a change needs before merging it.
+- Build command `npm run build`, deploy command `npx wrangler deploy`. Supabase values are in `.env.production`; `VITE_GOOGLE_API_KEY` is a build variable in Cloudflare (Settings → Build).
