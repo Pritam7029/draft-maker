@@ -56,6 +56,9 @@ function persist() {
 
 export const tl = {
   get: () => state,
+  subscribe,
+  /** True while an item is being dragged on the timeline. */
+  inGesture: () => gesture,
   /** Change the timeline. Edits to the tracks are undoable automatically. */
   update(fn: (d: TimelineData) => TimelineData) {
     const prev = state.data, next = fn(prev)
@@ -72,7 +75,8 @@ export const tl = {
   endGesture() {
     gesture = false
     const top = undoStack[undoStack.length - 1]
-    if (top && JSON.stringify(top) === JSON.stringify(snapOf(state.data))) { undoStack.pop(); syncFlags(); emit() }
+    if (top && JSON.stringify(top) === JSON.stringify(snapOf(state.data))) { undoStack.pop(); syncFlags() }
+    emit()
   },
   undo() {
     const s = undoStack.pop(); if (!s) return
@@ -93,3 +97,6 @@ export function useTimeline(scriptId: string | null | undefined) {
   }, [scriptId])
   return useSyncExternalStore(subscribe, () => state)
 }
+
+/** The timeline's contents only, so playback doesn't re-render the caller. */
+export const useTimelineData = () => useSyncExternalStore(subscribe, () => state.data)

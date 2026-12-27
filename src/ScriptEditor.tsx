@@ -4,9 +4,13 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import StarterKit from '@tiptap/starter-kit'
 import Highlight from '@tiptap/extension-highlight'
 import { CommentMark } from './lib/commentMark'
+import { createCueSync, footageBlocks, type CueSync } from './lib/cueSync'
+import { Footage } from './lib/footageNode'
 import { store } from './lib/store'
 import type { Comment, Script } from './lib/types'
 import { useApp } from './state/AppContext'
+import { useTimeline } from './timeline/store'
+import { afterCurrentBlock, BlockKeys, ScriptBlocks } from './ScriptBlocks'
 
 const now = () => new Date().toISOString()
 
@@ -34,6 +38,9 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   const [showComments, setShowComments] = useState(() => localStorage.getItem('draftmaker:comments') !== 'hidden')
   const toggleComments = () => setShowComments((v) => { localStorage.setItem('draftmaker:comments', v ? 'hidden' : 'shown'); return !v })
   const { scriptApi } = useApp()
+  useTimeline(script.id)
+  const sync = useRef<CueSync | null>(null)
+  const [unlinked, setUnlinked] = useState(0) // timeline clips that have no block in the script
   const [saving, setSaving] = useState<'saved' | 'saving' | 'error'>('saved')
   const [conflict, setConflict] = useState<Script | null>(null) // changed elsewhere while there are unsaved edits here
   const version = useRef(script.updated_at) // version of the script this editor is based on
@@ -45,9 +52,10 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
 
   const editor = useEditor(
     {
-      extensions: [StarterKit, Highlight, CommentMark],
+      extensions: [StarterKit.configure({ dropcursor: { color: '#7c8cff', width: 2 } }), Highlight, CommentMark, Footage, BlockKeys],
       content: script.html,
       editorProps: {
+        handleKeyDown: (_view, e) => e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !!sync.current?.convertTyped(true),
         handleClick: (_view, _pos, event) => {
           const el = (event.target as HTMLElement).closest('[data-comment-id]')
           setActive(el ? el.getAttribute('data-comment-id') : null)
@@ -63,6 +71,14 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     },
     [script.id],
   )
+
+  // Footage blocks and timeline clips follow each other
+  useEffect(() => {
+    if (!editor) return
+    const s = createCueSync(editor, script.id, setUnlinked)
+    sync.current = s
+    return () => { s.destroy(); sync.current = null }
+  }, [editor, script.id])
 
   const save = async (html: string) => {
     if (busy.current) { saveTimer.current = window.setTimeout(() => saveRef.current(editor?.getHTML() ?? html), 300); return }
@@ -101,6 +117,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     setConflict(null)
     setSaving('saved')
     onSaved({ ...scriptRef.current, html: s.html, updated_at: s.updated_at })
+    sync.current?.load()
   }
   const keepMine = () => {
     if (!conflict || !editor) return
@@ -144,7 +161,8 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     if (!editor) return
     setShowComments(true)
     const { from, to } = editor.state.selection
-    setPendingQuote(editor.state.doc.textBetween(from, to, ' '))
+    const cue = footageBlocks(editor.state.doc).find((b) => from > b.pos && to < b.pos + b.node.nodeSize)
+    setPendingQuote((cue?.node.attrs.name ? `${cue.node.attrs.name} ` : '') + editor.state.doc.textBetween(from, to, ' '))
     setDraft('')
   }
 
@@ -236,6 +254,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
           {b('Mark', () => editor.chain().focus().toggleHighlight().run(), editor.isActive('highlight'))}
           {b('↶', () => editor.chain().focus().undo().run(), false)}
           {b('↷', () => editor.chain().focus().redo().run(), false)}
+          {b('+ Timestamp', () => sync.current?.insertBlock(afterCurrentBlock(editor)), false)}
           <span className="spacer" />
           <button className="primary" disabled={!hasSelection} onMouseDown={(e) => { e.preventDefault(); startComment() }}>💬 Comment</button>
           <button className={showComments ? 'on' : ''} title="Show/hide comments" onClick={toggleComments}>
@@ -250,7 +269,14 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
             <button onClick={keepMine}>Keep mine</button>
           </div>
         )}
-        <EditorContent editor={editor} className="doc" />
+        {unlinked > 0 && (
+          <div className="bar unlinked">
+            <span>{unlinked === 1 ? '1 timeline clip has' : `${unlinked} timeline clips have`} no timestamp in this script.</span>
+            <button onClick={() => sync.current?.addUnlinked()}>Add to script</button>
+            <button onClick={() => sync.current?.removeUnlinked()}>Remove from timeline</button>
+          </div>
+        )}
+        <ScriptBlocks editor={editor} sync={sync} onComment={startComment}><EditorContent editor={editor} /></ScriptBlocks>
       </div>
 
       {showComments && <aside className="comments">
