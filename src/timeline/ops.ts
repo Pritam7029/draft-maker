@@ -140,3 +140,54 @@ export function rippleTrim(d: TimelineData, t: number, side: 'start' | 'end'): {
 /** Every cut point on the timeline, sorted. */
 export const editPoints = (d: TimelineData) =>
   [...new Set([0, ...d.video.flatMap((c) => [c.start, clipEnd(c)]), ...d.script.flatMap((s) => [s.start, s.start + s.dur]), ...d.refs.flatMap((s) => [s.start, s.start + s.dur])])].sort((a, b) => a - b)
+
+/* ---------- Footage blocks in the script ---------- */
+/** A footage block of the script; `id` is also the id of its clip on the A-roll track. */
+export interface Cue { id: string; clipId: string; in: number; out: number }
+
+/** The ids of `list` that can stay put when `list` is reordered to `want`. */
+export function longestInOrder(list: string[], want: string[]): Set<string> {
+  const n = list.map((id) => want.indexOf(id))
+  const best = n.map(() => 1), from = n.map(() => -1)
+  let end = -1
+  for (let i = 0; i < n.length; i++) {
+    for (let j = 0; j < i; j++) if (n[j] < n[i] && best[j] + 1 > best[i]) { best[i] = best[j] + 1; from[i] = j }
+    if (end < 0 || best[i] > best[end]) end = i
+  }
+  const out = new Set<string>()
+  for (let i = end; i >= 0; i = from[i]) out.add(list[i])
+  return out
+}
+
+/** Make the A-roll track follow the script's footage blocks, listed in script order. */
+export function applyCues(d: TimelineData, cues: Cue[], removed: Set<string>, reorder: boolean): TimelineData {
+  let out = d.video.some((v) => removed.has(v.id)) ? removeItems(d, removed, true) : d
+  const get = (id: string) => out.video.find((v) => v.id === id)
+
+  for (const c of cues) {
+    const v = get(c.id)
+    if (!v || (v.clipId === c.clipId && Math.abs(v.in - c.in) < 0.006 && Math.abs(v.out - c.out) < 0.006)) continue
+    const n: TLClip = { ...v, clipId: c.clipId, in: c.in, out: c.out }
+    const end = clipEnd(v), delta = vLen(n) - vLen(v)
+    // A clip that follows directly stays attached; otherwise only make room
+    out = out.video.some((x) => x.id !== v.id && Math.abs(x.start - end) < 1e-3)
+      ? { ...out, video: out.video.map((x) => (x.id === v.id ? n : x.start > end - 1e-3 ? { ...x, start: x.start + delta } : x)) }
+      : { ...out, video: place(out.video, n, vLen) }
+  }
+
+  const want = cues.map((c) => c.id)
+  const now = [...out.video].sort((a, b) => a.start - b.start).map((v) => v.id).filter((id) => want.includes(id))
+  const stay = reorder ? longestInOrder(now, want) : new Set(now)
+  const moving = new Map(out.video.filter((v) => want.includes(v.id) && !stay.has(v.id)).map((v) => [v.id, v]))
+  for (const id of moving.keys()) out = removeItems(out, new Set([id]), true)
+  cues.forEach((c, i) => {
+    if (get(c.id)) return
+    const prev = cues.slice(0, i).reverse().map((x) => get(x.id)).find(Boolean)
+    const next = cues.slice(i + 1).map((x) => get(x.id)).find(Boolean)
+    let start = prev ? clipEnd(prev) : next ? next.start : Math.max(0, ...out.video.map(clipEnd))
+    start = out.video.find((v) => Math.abs(v.start - start) < 1e-3)?.start ?? start
+    const item = moving.get(c.id) ?? { id: c.id, clipId: c.clipId, in: c.in, out: c.out, start }
+    out = { ...out, video: place(out.video, { ...item, start }, vLen) }
+  })
+  return out
+}
