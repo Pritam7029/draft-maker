@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Must match the Worker's name in the Cloudflare dashboard, or the build fails
+  "name": "draft-maker",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // The app has no login yet and uses the live database, so branch builds get no public address
+  "preview_urls": false,
+  "assets": { "directory": "./dist" }
+}
