@@ -140,6 +140,8 @@ export function ScriptBlocks({ editor, sync, onComment, children }: {
         const inner = document.createElement('div')
         inner.className = 'tiptap'
         inner.append(b.dom.cloneNode(true))
+        const pick = inner.querySelector('select') // a copied menu forgets its choice
+        if (pick) pick.value = b.dom.querySelector('select')?.value ?? ''
         ghost.append(inner)
         document.body.append(ghost)
         document.body.classList.add('blk-dragging')
