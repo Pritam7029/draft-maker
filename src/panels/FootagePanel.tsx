@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { insertClip } from '../timeline/ops'
-import { clipUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, signedIn, signIn } from '../timeline/drive'
+import { clipUrl, frameUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, signedIn, signIn } from '../timeline/drive'
 import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
-import { Filmstrip } from '../timeline/Filmstrip'
+import { Filmstrip, cachedPoster, posterFrame } from '../timeline/Filmstrip'
 import { addUpload, removeUpload, useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
-import { autoProxies, driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
+import { autoOk, autoProxies, driveError, ensureProxies, proxyKey, requestProxy, setUseProxies, useProxies, cancelAllProxies, clearProxies } from '../timeline/proxy'
 
 /** Footage bin: Drive folder/file links (or local files), clip list, source player with in/out marks. */
 export function FootagePanel() {
@@ -26,11 +26,19 @@ export function FootagePanel() {
   const px = useProxies()
   const up = useUploads(data.clips)
   // Make the 360p copy of the clip you're looking at first
-  useEffect(() => { const c = data.clips.find((x) => x.id === sel); if (c) requestProxy(c, () => originalUrl(c), true) }, [sel])
+  useEffect(() => { const c = data.clips.find((x) => x.id === sel); if (c && autoOk(c)) requestProxy(c, () => originalUrl(c), true) }, [sel])
   // Every imported clip gets a light 360p copy automatically, so playback stays smooth
   const [swReady, setSwReady] = useState(false)
   useEffect(() => { ensureServiceWorker().then(() => setSwReady(true)) }, [])
   useEffect(() => { if (swReady) autoProxies(data.clips, originalUrl) }, [swReady, data.clips, px.useProxies, px.supported, up.version])
+  // Drive thumbnail links expire after a few hours: re-list Drive sources once when the project opens
+  const relisted = useRef<string | null>(null)
+  useEffect(() => {
+    const scriptId = current?.id
+    if (!loaded || !scriptId || relisted.current === scriptId || !data.sources.length || !(getConfig().apiKey || signedIn())) return
+    relisted.current = scriptId
+    ;(async () => { for (const s of data.sources) await refresh(s) })()
+  }, [current?.id, loaded, data.sources.length])
 
   const refresh = async (src: FootageSource) => {
     try {
@@ -175,7 +183,7 @@ export function FootagePanel() {
                 const p: ClipDrag = { clipId: c.id, in: 0, out: c.duration ?? 5 }
                 e.dataTransfer.setData(DND_CLIP, JSON.stringify(p)); e.dataTransfer.effectAllowed = 'copy'
               }}>
-              <Thumb src={c.thumb} state={proxyKey(c) ? px.byKey[proxyKey(c)!] : undefined} />
+              <Thumb clip={c} src={c.thumb} state={proxyKey(c) ? px.byKey[proxyKey(c)!] : undefined} />
               <div className="fp-meta">
                 <div className="fp-name" title={c.name}>{c.name}</div>
                 <div className="muted small">{c.duration ? fmtTime(c.duration) : '–'}{c.folder ? ` · ${c.folder}` : ''}{c.origin === 'local' && !hasLocalUrl(c.id) ? ' · upload again to play here' : ''}</div>
@@ -202,11 +210,21 @@ export function FootagePanel() {
 }
 
 /** Clip thumbnail with a loading shimmer, plus the 360p status (progress bar / badge). */
-function Thumb({ src, state }: { src?: string; state?: { status: string; progress: number; error?: string } }) {
+function Thumb({ clip, src, state }: { clip: Clip; src?: string; state?: { status: string; progress: number; error?: string } }) {
   const [ok, setOk] = useState<'loading' | 'ok' | 'bad'>(src ? 'loading' : 'bad')
+  const [frame, setFrame] = useState<string | null>(() => cachedPoster(clip))
+  useEffect(() => { setOk(src ? 'loading' : 'bad') }, [src])
+  // No Drive thumbnail (or it failed): grab a frame from the video itself, a few seconds later so a fresh link can arrive first
+  useEffect(() => {
+    if (ok !== 'bad' || frame) return
+    let live = true
+    const t = setTimeout(() => { posterFrame(clip, frameUrl(clip)).then((f) => live && f && setFrame(f)) }, src ? 4000 : 300)
+    return () => { live = false; clearTimeout(t) }
+  }, [ok, frame, clip.id])
+  const shown = ok !== 'bad' ? src : frame
   return (
-    <span className={`thumb ${ok}`}>
-      {src && ok !== 'bad' && <img src={src} referrerPolicy="no-referrer" alt="" draggable={false} onLoad={() => setOk('ok')} onError={() => setOk('bad')} />}
+    <span className={`thumb ${shown ? ok === 'bad' ? 'ok' : ok : 'loading'}`}>
+      {shown && <img src={shown} referrerPolicy="no-referrer" alt="" draggable={false} onLoad={() => setOk((o) => (o === 'bad' ? o : 'ok'))} onError={() => setOk('bad')} />}
       {state?.status === 'done' && <b className="q-badge">360p</b>}
       {state?.status === 'queued' && <b className="q-badge muted">queued</b>}
       {state?.status === 'error' && <b className="q-badge err" title={state.error}>!</b>}
@@ -308,7 +326,7 @@ function SourcePlayer({ clip }: { clip: Clip }) {
         </div>
       ) : <div className="fp-noplay muted">{clip.origin === 'local' ? 'This video was uploaded on another computer or browser. Click Upload and pick the same file to play it here.' : 'Add an API key or sign in to play.'}</div>}
       {err && <div className="err small">{err}</div>}
-      <Filmstrip clipId={clip.id} url={fast ? url : null} waiting={!fast ? (pstate?.status === 'working' ? `Filmstrip after 360p copy · ${Math.round(pstate.progress * 100)}%` : 'Filmstrip appears once the 360p copy is ready') : undefined} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
+      <Filmstrip clipId={clip.id} url={fast ? url : frameUrl(clip)} dur={dur} range={range} onRange={setRange} onSeek={seek} current={now} />
       <div className="fp-io">
         <button onClick={markIn} title="Mark in (I)">In</button>
         <button onClick={markOut} title="Mark out (O)">Out</button>
