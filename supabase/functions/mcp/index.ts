@@ -6,7 +6,7 @@ import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@2.
 import { z } from 'npm:zod@4.6.7'
 import { anchorComment, anchoredIds, applyEdits, cleanContent, plainText, readable, reanchor, type Edit } from './doc.ts'
 
-const APP_URL = 'https://crime-collector-draft-maker.netlify.app'
+const APP_URL = 'https://draft-maker.pritamchakraborty7029.workers.dev'
 const AUTHOR = 'Claude'
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 
