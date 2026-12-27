@@ -40,6 +40,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   const { scriptApi } = useApp()
   useTimeline(script.id)
   const sync = useRef<CueSync | null>(null)
+  const [moved, setMoved] = useState(false) // blocks were moved and the timeline hasn't followed yet
   const [unlinked, setUnlinked] = useState(0) // timeline clips that have no block in the script
   const [saving, setSaving] = useState<'saved' | 'saving' | 'error'>('saved')
   const [conflict, setConflict] = useState<Script | null>(null) // changed elsewhere while there are unsaved edits here
@@ -52,7 +53,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
 
   const editor = useEditor(
     {
-      extensions: [StarterKit.configure({ dropcursor: { color: '#7c8cff', width: 2 } }), Highlight, CommentMark, Footage, BlockKeys],
+      extensions: [StarterKit.configure({ dropcursor: { color: '#7c8cff', width: 2 } }), Highlight, CommentMark, Footage, BlockKeys.configure({ beforeMove: () => sync.current?.beforeMove() })],
       content: script.html,
       editorProps: {
         handleKeyDown: (_view, e) => e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !!sync.current?.convertTyped(true),
@@ -75,7 +76,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   // Footage blocks and timeline clips follow each other
   useEffect(() => {
     if (!editor) return
-    const s = createCueSync(editor, script.id, setUnlinked)
+    const s = createCueSync(editor, script.id, setUnlinked, setMoved)
     sync.current = s
     return () => { s.destroy(); sync.current = null }
   }, [editor, script.id])
@@ -277,6 +278,12 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
           </div>
         )}
         <ScriptBlocks editor={editor} sync={sync} onComment={startComment}><EditorContent editor={editor} /></ScriptBlocks>
+        {moved && (
+          <div className="save-order" role="status">
+            <span>Blocks moved</span>
+            <button className="primary" onClick={() => sync.current?.saveOrder()} title="Put the timeline in the same order as the script">Save to timeline</button>
+          </div>
+        )}
       </div>
 
       {showComments && <aside className="comments">

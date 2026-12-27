@@ -1,7 +1,7 @@
 import type { Editor } from '@tiptap/react'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
-import { applyCues, longestInOrder, removeItems, type Cue } from '../timeline/ops'
+import { applyCues, longestInOrder, orderPassages, removeItems, type Cue } from '../timeline/ops'
 import { tl } from '../timeline/store'
 import type { Clip, TimelineData, TLClip } from '../timeline/types'
 import { clipByName, cueText, matchTyped, parseRange, sameTime } from './cues'
@@ -24,12 +24,15 @@ const byStart = (v: TLClip[]) => [...v].sort((a, b) => a.start - b.start)
  * Keeps footage blocks in the script and A-roll clips on the timeline the same, both ways.
  * A block and its clip share one id. TimelineData.cues remembers the last agreed state, so on opening
  * a project it is clear which side changed.
+ * Moving blocks around in the script waits for saveOrder(); everything else syncs right away.
  */
-export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: number) => void) {
+export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: number) => void, onPending: (p: boolean) => void) {
   let ready = false, applying = false, touched = false
   let timer: number | undefined
   let known = new Set<string>() // in both the script and the timeline
   let ignored = new Set<string>() // on the timeline only, until the user decides
+  let pending = false // block order differs from the timeline until the user saves it
+  let before: PMNode | null = null // the script before blocks were first dragged
   let lastVideo: TLClip[] | null = null, lastClips: Clip[] | null = null
 
   const dispatch = (tr: Transaction) => { if (tr.docChanged) editor.view.dispatch(tr.setMeta(META, true).setMeta('addToHistory', false)) }
@@ -62,8 +65,15 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
     const onTl = new Set(data.video.map((v) => v.id))
     known = new Set(blocks.map((b) => b.id!).filter((id) => onTl.has(id)))
     ignored = new Set([...ignored].filter((id) => !known.has(id)))
-    const cues = blocks.filter((b) => known.has(b.id!)).map((b) => ({ id: b.id!, t: b.node.textContent }))
-    if (JSON.stringify(cues) !== JSON.stringify(data.cues ?? [])) tl.update((d) => ({ ...d, cues }))
+    const text = new Map(blocks.map((b) => [b.id!, b.node.textContent]))
+    const order = byStart(data.video).map((v) => v.id).filter((id) => known.has(id))
+    const differs = order.join() !== blocks.map((b) => b.id!).filter((id) => known.has(id)).join()
+    if (before?.eq(editor.state.doc)) before = null // the move was undone
+    pending = differs || !!before
+    onPending(pending)
+    const cues = order.map((id) => ({ id, t: text.get(id)! }))
+    if (JSON.stringify(cues) !== JSON.stringify(data.cues ?? []) || differs !== !!data.orderPending)
+      tl.update((d) => ({ ...d, cues, orderPending: differs || undefined }))
     lastVideo = tl.get().data.video; lastClips = tl.get().data.clips
     onUnlinked(data.video.filter((v) => ignored.has(v.id)).length)
   }
@@ -85,7 +95,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
   }
 
   /** Timeline → script. */
-  const toScript = () => {
+  const toScript = (reorder: boolean) => {
     const { data } = tl.get(), { schema, selection } = editor.state
     const { tr } = editor.state
     const video = byStart(data.video), onTl = new Map(video.map((v) => [v.id, v]))
@@ -130,6 +140,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
       insert(v, schema.nodes.footage.create({ cueId: v.id, clipId: v.clipId, name: clip?.name ?? '' }, schema.text(cueText(v))), true)
     }
 
+    if (!reorder) return dispatch(tr)
     // Same order as on the timeline
     const inDoc = footageBlocks(tr.doc).map((b) => b.id!).filter((id) => onTl.has(id))
     const want = video.map((v) => v.id).filter((id) => inDoc.includes(id))
@@ -149,7 +160,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
   const push = () => {
     window.clearTimeout(timer); timer = undefined
     if (!canRun()) return
-    guarded(() => { giveIds(false); toTimeline({ remove: true, reorder: true }); toScript(); finish() })
+    guarded(() => { giveIds(false); toTimeline({ remove: true, reorder: false }); toScript(false); finish() })
   }
 
   /** The script or timeline was just loaded: work out what changed since both last agreed. */
@@ -166,11 +177,11 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
       ignored = new Set([...onTl].filter((id) => !ids.includes(id)))
       known = new Set(ids.filter((id) => base.has(id)))
       const deleted = known.size && blocks.some((b) => known.has(b.id!) && !onTl.has(b.id!))
-      if (deleted) toScript() // clips deleted while the script wasn't open
+      if (deleted) toScript(false) // clips deleted while the script wasn't open
       const same = ids.filter((id) => base.has(id)).join() === [...base.keys()].filter((id) => ids.includes(id)).join()
       const keep = new Set(blocks.filter((b) => base.get(b.id!) === b.node.textContent).map((b) => b.id!))
-      toTimeline({ keep, remove: false, reorder: !same })
-      toScript()
+      toTimeline({ keep, remove: false, reorder: !same && !st.data.orderPending })
+      toScript(!st.data.orderPending)
       finish()
     })
   }
@@ -184,7 +195,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
     const footageCame = st.data.clips !== lastClips
     if (timer !== undefined) push()
     guarded(() => {
-      toScript()
+      toScript(!pending)
       if (footageCame) { finish(); toTimeline({ remove: false, reorder: false }) } // blocks that were waiting for their clip
       finish()
     })
@@ -232,6 +243,23 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
     load, convertTyped,
     /** Finish a pending script → timeline update now. */
     flush() { if (timer !== undefined) push() },
+    /** Call right before a block is moved by hand. */
+    beforeMove() { before ??= editor.state.doc },
+    /** Make the timeline follow the order of the blocks. */
+    saveOrder() {
+      if (timer !== undefined) push()
+      if (!canRun()) return
+      const lines: string[] = []
+      editor.state.doc.descendants((n) => { if (n.isTextblock && n.type.name !== 'footage') lines.push(n.textContent); return !n.isTextblock })
+      guarded(() => {
+        before = null
+        tl.beginGesture() // one undo step
+        toTimeline({ remove: true, reorder: true })
+        tl.update((d) => orderPassages(d, lines))
+        tl.endGesture()
+        finish()
+      })
+    },
     /** Add a footage block at a top-level position. */
     insertBlock(pos: number, clip?: { id: string; name: string }, range?: { in: number; out: number }) {
       const { tr, schema } = editor.state
@@ -241,7 +269,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
       if (range) push()
       else editor.chain().focus().setTextSelection(pos + 1).run()
     },
-    addUnlinked() { ignored.clear(); guarded(() => { toScript(); finish() }) },
+    addUnlinked() { ignored.clear(); guarded(() => { toScript(false); finish() }) },
     removeUnlinked() { const ids = ignored; tl.update((d: TimelineData) => removeItems(d, ids, true)) },
     destroy() {
       if (timer !== undefined) push()
