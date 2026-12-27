@@ -27,12 +27,16 @@ export const proxyKey = (c: Clip) =>
   c.origin === 'drive' ? c.driveId || null : c.origin === 'local' || c.origin === 'url' ? `${c.origin}-${c.id}` : null
 
 /** Queue a 360p copy for every clip that doesn't have one yet (failed ones are left alone). */
+/** Files above this size are never converted automatically: the browser would have to download all of it. */
+export const AUTO_MAX = 1024 ** 3
+export const autoOk = (c: Clip) => !(c.size && c.size > AUTO_MAX)
+
 export async function autoProxies(clips: Clip[], src: (c: Clip) => string | null) {
   await ensureProxies() // don't rebuild copies that are already saved
   if (!store.useProxies || !store.supported) return
   for (const c of clips) {
     const k = proxyKey(c)
-    if (!k || store.byKey[k] || !src(c)) continue
+    if (!k || store.byKey[k] || !autoOk(c) || !src(c)) continue
     requestProxy(c, () => src(c))
   }
 }

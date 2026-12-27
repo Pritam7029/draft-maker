@@ -177,6 +177,12 @@ export function clipUrl(c: Clip | undefined): string | null {
 }
 
 /** URL of the original (full-quality) file. */
+/** URL for grabbing a few frames: Drive files are fetched in small 1 MB pieces to save bandwidth and quota. */
+export function frameUrl(c: Clip | undefined): string | null {
+  const u = originalUrl(c)
+  return u && u.startsWith('/drive-media/') ? `${u}&c=1` : u
+}
+
 export function originalUrl(c: Clip | undefined): string | null {
   if (!c) return null
   if (c.origin === 'local') return localUrls.get(c.id) ?? null
