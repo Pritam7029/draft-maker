@@ -8,6 +8,7 @@ import { Home } from './Home'
 import { isBackupsHash, openBackups, openProject, projectFromHash } from './lib/route'
 import { cloud, store, supabase } from './lib/store'
 import type { Script } from './lib/types'
+import { useNarrationPlayback } from './narration/playback'
 import { AppContext, type AppState, type ScriptApi } from './state/AppContext'
 
 const requireLogin = import.meta.env.VITE_REQUIRE_LOGIN === 'true'
@@ -39,6 +40,9 @@ export default function App() {
   if (onBackups) return <Backups key={location.hash} />
   return projectId ? <Workspace key={projectId} projectId={projectId} signOut={signOut} /> : <Home signOut={signOut} />
 }
+
+/** Headless: keeps narration in step with the timeline. */
+function NarrationPlayback() { useNarrationPlayback(); return null }
 
 function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => void }) {
   const [current, setCurrent] = useState<Script | null>(null)
@@ -84,6 +88,7 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
         </header>
         {err && <div className="err bar">{err}</div>}
         <main>{current && <DockLayout onApi={setDock} />}</main>
+        <NarrationPlayback />
       </div>
     </AppContext.Provider>
   )

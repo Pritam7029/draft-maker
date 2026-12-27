@@ -91,7 +91,8 @@ export function splitAt(d: TimelineData, t: number, ids?: Set<string>): Timeline
     if (!hit(s.id) || t <= s.start + MIN || t >= s.start + s.dur - MIN) return [s]
     return [{ ...s, dur: t - s.start }, { ...s, id: uid(), start: t, dur: s.start + s.dur - t }]
   }
-  return { ...d, video, script: d.script.flatMap(cutDur), refs: d.refs.flatMap(cutDur) }
+  const script = d.script.flatMap((s) => cutDur(s).map((p) => (p.id === s.id ? p : { ...p, off: (s.off ?? 0) + (t - s.start) })))
+  return { ...d, video, script, refs: d.refs.flatMap(cutDur) }
 }
 
 /** Delete items; with ripple, later items on the same track slide left to fill the hole. */

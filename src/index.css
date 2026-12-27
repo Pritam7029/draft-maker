@@ -349,3 +349,8 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .fp-player { flex: 1.4 1 220px; min-width: 0; }
 @container (max-width: 260px) { .pl-bar .small { display: none; } }
 .fp-del { margin-left: auto; flex-shrink: 0; }
+.tl-item.s.voiced { border-left-color: var(--ok, #4caf7d); box-shadow: inset 0 -2px 0 var(--ok, #4caf7d); }
+.narr { width: 280px; }
+.narr form { display: grid; gap: 8px; }
+.narr .row { display: flex; gap: 6px; }
+.narr .row select { flex: 1; min-width: 0; }

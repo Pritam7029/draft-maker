@@ -43,6 +43,11 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - **Restore:** Backups page (`#/backups`, or **History** in a project): restore any script/timeline version, undelete items, download a zip, or restore a whole zip.
 - Setup: run `supabase/migrations/20261211_*.sql`, deploy the `backup` function.
 
+## Narration (ElevenLabs)
+- Timeline → **Narration**: pick a voice and generate speech for the lines on the Script track. It plays with the timeline, and footage sound drops under it. **M** on the Script track mutes it.
+- Edge function `supabase/functions/narrate` holds the ElevenLabs key and caches audio in the private `narration` bucket, so the same line, voice and model is only paid for once.
+- Setup: run `supabase/migrations/20261227_narration.sql`, deploy `narrate` with JWT verification off (it checks a passcode itself), and add the secrets `ELEVENLABS_API_KEY` and `NARRATION_PASSCODE` (12+ characters) under Edge Functions → Secrets.
+
 ## Claude connector
 - Edge function `supabase/functions/mcp` is a remote MCP server. Add it in Claude as a custom connector: `https://iemshfpfncitotmujnus.supabase.co/functions/v1/mcp`, sign-in method **API key**, sent as `Authorization: Bearer`.
 - Tools: list, read, create, edit and rewrite scripts; add, reply to and resolve comments. No delete tool. Every change saves the old version to `history` first.

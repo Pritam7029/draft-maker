@@ -6,6 +6,8 @@ import {
   removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
 } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
+import { NarrationMenu } from '../narration/NarrationMenu'
+import { audioOf, useNarration } from '../narration/store'
 import { isPlayerMounted } from './PlayerPanel'
 import { DND_REF, ensureRefClip, focusRef, refRange, type Ref } from '../refs/store'
 import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
@@ -21,6 +23,7 @@ let clipboard: ClipBoard | null = null
 export function TimelinePanel() {
   const { current, scriptApi } = useApp()
   const st = useTimeline(current?.id)
+  useNarration()
   const { data, playhead, playing, rate, canUndo, canRedo } = st
   const [pps, setPps] = useState(20) // pixels per second
   const [sel, setSel] = useState<Set<string>>(new Set())
@@ -336,7 +339,7 @@ export function TimelinePanel() {
     const c = isV ? byId.get(v.clipId) : undefined
     const label = isV ? c?.name ?? 'missing clip' : isR ? (rf.tags.length ? rf.tags.map((t) => '#' + t).join(' ') : rf.title) : s.text
     return (
-      <div key={x.id} className={`tl-item ${kind} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''}`}
+      <div key={x.id} className={`tl-item ${kind} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''} ${kind === 's' && audioOf(data, s) ? 'voiced' : ''}`}
         style={{ left: x.start * pps, width: Math.max(3, len * pps) }}
         title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References` : s.text}
         onPointerDown={(e) => { downX.current = e.clientX; onItemDown(e, kind, 'move', x) }}
@@ -352,7 +355,7 @@ export function TimelinePanel() {
         {isV && c?.thumb && <img src={c.thumb} referrerPolicy="no-referrer" alt="" draggable={false} />}
         {editing === x.id ? (
           <textarea autoFocus defaultValue={s.text} onPointerDown={(e) => e.stopPropagation()}
-            onBlur={(e) => { const t = e.target.value.trim(); setEditing(null); if (t && t !== s.text) tl.update((d) => ({ ...d, script: d.script.map((y) => (y.id === s.id ? { ...y, text: t } : y)) })) }}
+            onBlur={(e) => { const t = e.target.value.trim(); setEditing(null); if (t && t !== s.text) tl.update((d) => ({ ...d, script: d.script.map((y) => (y.id === s.id ? { ...y, text: t, off: undefined } : y)) })) }}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) (e.target as HTMLTextAreaElement).blur(); if (e.key === 'Escape') setEditing(null) }} />
         ) : <span>{label}</span>}
         <i className="h l" onPointerDown={(e) => onItemDown(e, kind, 'l', x)} />
@@ -393,6 +396,7 @@ export function TimelinePanel() {
           {B('+ Selected text', 'Add the text selected in the script', addSelection)}
           {B('Script → track', 'Fill the script track with every paragraph', addAllParagraphs)}
         </div>
+        <NarrationMenu data={data} />
         <span className="spacer" />
         <div className="grp">
           {B('Snap', 'Snapping (S)', () => setSnapOn(!snapOn), { on: snapOn })}
@@ -458,6 +462,7 @@ export function TimelinePanel() {
             <div className="tl-head">
               <span>Script</span>
               <span className="trk-btns">
+                <button className={data.sMuted ? 'on' : ''} title="Mute narration" onClick={() => tl.update((d) => ({ ...d, sMuted: !d.sMuted }))}>M</button>
                 <button className={data.sLocked ? 'on' : ''} title="Lock track" onClick={() => tl.update((d) => ({ ...d, sLocked: !d.sLocked }))}>L</button>
               </span>
             </div>

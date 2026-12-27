@@ -5,6 +5,8 @@ import { clipUrl, ensureServiceWorker, originalUrl } from '../timeline/drive'
 import { driveError, ensureProxies, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
 import { useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
+import { voiceAt } from '../narration/playback'
+import { useNarration } from '../narration/store'
 import { clipEnd, fmtTime, totalDuration, type TLClip } from '../timeline/types'
 
 let mounted = 0
@@ -17,6 +19,8 @@ export function PlayerPanel() {
   const { current } = useApp()
   const { data, playhead, playing, rate } = useTimeline(current?.id)
   const fwd = playing && rate > 0
+  useNarration()
+  const voiced = voiceAt(data, playhead)
   const v = useRef<HTMLVideoElement>(null)
   const loadedSrc = useRef<string | null>(null)
   const [, rerender] = useState(0)
@@ -50,6 +54,7 @@ export function PlayerPanel() {
     const el = v.current
     if (!el) return
     el.muted = !!data.vMuted
+    el.volume = voiced ? 0.15 : 1 // footage sound drops under the narration
     if (!act || !src) { if (!el.paused) el.pause(); return }
     const want = act.in + (playhead - act.start)
     if (loadedSrc.current !== src) {
@@ -61,7 +66,7 @@ export function PlayerPanel() {
     if (fwd) el.playbackRate = rate
     if (fwd && el.paused) el.play().catch(() => {})
     if (!fwd && !el.paused) el.pause()
-  }, [act?.id, src, playhead, playing, rate, data.vMuted])
+  }, [act?.id, src, playhead, playing, rate, data.vMuted, voiced])
 
   // Clock: follow the video while a clip plays, wall clock across gaps
   useEffect(() => {
