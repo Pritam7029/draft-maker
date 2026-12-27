@@ -396,7 +396,7 @@ export function TimelinePanel() {
           {B('+ Selected text', 'Add the text selected in the script', addSelection)}
           {B('Script → track', 'Fill the script track with every paragraph', addAllParagraphs)}
         </div>
-        <NarrationMenu data={data} />
+        <NarrationMenu data={data} getHtml={() => scriptApi.current?.getHtml() ?? current.html} />
         <span className="spacer" />
         <div className="grp">
           {B('Snap', 'Snapping (S)', () => setSnapOn(!snapOn), { on: snapOn })}

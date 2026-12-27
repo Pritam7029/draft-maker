@@ -48,6 +48,6 @@ export async function parseScriptFile(file: File): Promise<string> {
   }
   if (name.endsWith('.pdf')) return textToHtml(await pdfToText(buf))
   if (name.endsWith('.txt') || file.type.startsWith('text/'))
-    return textToHtml(new TextDecoder().decode(buf))
+    return textToHtml(new TextDecoder().decode(buf).replace(/\r?\n/g, '\n\n')) // every line is its own block
   throw new Error('Unsupported file. Use DOCX, PDF or TXT.')
 }

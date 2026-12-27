@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { tl } from '../timeline/store'
 import type { TimelineData, TLScript } from '../timeline/types'
+import { cleanText as clean, layLines, type Line } from './lines'
 
 /**
  * Narration audio for the script track. Audio is looked up by model + voice + text, so a block can be
@@ -55,12 +56,11 @@ const fail = (e: unknown) => {
 }
 
 /* ---------- Which audio belongs to a block ---------- */
-const clean = (t: string) => t.replace(/\s+/g, ' ').trim()
 const cacheKey = (d: TimelineData, text: string) => `${d.voice!.model}|${d.voice!.id}|${clean(text)}`
 export const audioOf = (d: TimelineData, s: TLScript): Audio | null => (d.voice ? state.audio[cacheKey(d, s.text)] ?? null : null)
 /** Different lines that have no audio yet. */
-export const missingLines = (d: TimelineData) => {
-  const all = [...new Set(d.script.map((s) => clean(s.text)).filter(Boolean))]
+export const missingLines = (d: TimelineData, lines: { text: string }[] = d.script) => {
+  const all = [...new Set(lines.map((s) => clean(s.text)).filter(Boolean))]
   return d.voice ? all.filter((t) => !state.audio[cacheKey(d, t)]) : all
 }
 
@@ -77,9 +77,9 @@ export async function connect(passcode: string) {
 export const setVoice = (voice: NonNullable<TimelineData['voice']>) => { set({ error: '' }); tl.update((d) => ({ ...d, voice })) }
 
 /** Find audio made earlier. Free: this never generates anything. */
-async function lookup(d: TimelineData) {
+async function lookup(d: TimelineData, lines: { text: string }[]) {
   if (!state.passcode || !d.voice) return
-  const texts = [...new Set(d.script.map((s) => clean(s.text)).filter(Boolean))].filter((t) => state.audio[cacheKey(d, t)] === undefined)
+  const texts = [...new Set(lines.map((s) => clean(s.text)).filter(Boolean))].filter((t) => state.audio[cacheKey(d, t)] === undefined)
   for (let i = 0; i < texts.length; i += 100) {
     const part = texts.slice(i, i + 100)
     const r = await call<{ audio: (Audio | null)[] }>({ action: 'lookup', texts: part, voice: d.voice.id, model: d.voice.model })
@@ -99,6 +99,13 @@ export function fitBlocks(d: TimelineData, texts: Set<string>): TimelineData {
     return n
   })
   return { ...d, script }
+}
+
+/** Put the script's narration lines on the Script track, then generate the missing audio. */
+export async function narrateScript(lines: Line[]) {
+  if (state.job || tl.get().data.sLocked) return
+  tl.update((d) => layLines(d, lines, (t) => (d.voice ? state.audio[cacheKey(d, t)]?.dur : undefined)))
+  await narrateAll()
 }
 
 let cancelled = false
@@ -138,12 +145,12 @@ export async function narrateAll() {
 }
 
 /** Keep the audio map filled in for the open timeline. */
-export function useNarrationLookup(d: TimelineData) {
+export function useNarrationLookup(d: TimelineData, extra: Line[] = []) {
   const { passcode } = useNarration()
-  const lines = d.script.map((s) => clean(s.text)).join('\n')
+  const lines = [...d.script, ...extra].map((s) => clean(s.text)).join('\n')
   useEffect(() => {
     if (!passcode || !d.voice || !lines) return
-    const t = setTimeout(() => { lookup(tl.get().data).catch(fail) }, 600)
+    const t = setTimeout(() => { const now = tl.get().data; lookup(now, [...now.script, ...extra]).catch(fail) }, 600)
     return () => clearTimeout(t)
   }, [passcode, d.voice?.id, d.voice?.model, lines])
 }

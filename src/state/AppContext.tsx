@@ -5,6 +5,8 @@ import type { Script } from '../lib/types'
 export interface ScriptApi {
   /** Plain text of the open script. */
   getText(): string
+  /** Current HTML of the open script, including unsaved typing. */
+  getHtml(): string
   /** Anchor a comment on the first match of `quote`. Returns false if the quote isn't found. */
   addComment(quote: string, body: string, author?: string): Promise<boolean>
 }

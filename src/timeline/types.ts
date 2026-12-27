@@ -47,6 +47,7 @@ export interface TimelineData {
   video: TLClip[]
   script: TLScript[]
   refs: TLRef[]
+  cues?: { id: string; t: string }[] // footage blocks (id + time text) when script and timeline last agreed
   fps: number
   mediaRoot: string // local folder where the same files live, for Premiere relinking
   vLocked?: boolean
