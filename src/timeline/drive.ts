@@ -75,6 +75,14 @@ export function parseDriveLink(raw: string): { id: string; kind: 'folder' | 'fil
   return null
 }
 
+const withKey = (u: string, key?: string) => (key ? `${u}?resourcekey=${encodeURIComponent(key)}` : u)
+/** Page that shows this clip in Google Drive, or null for clips that aren't on Drive (uploads). */
+export const driveClipLink = (c: Clip | undefined): string | null =>
+  c?.origin === 'drive' && c.driveId ? withKey(`https://drive.google.com/file/d/${c.driveId}/view`, c.resourceKey) : null
+/** Page that shows an added folder (or single file) in Google Drive. */
+export const driveSourceLink = (s: FootageSource): string =>
+  withKey(s.kind === 'folder' ? `https://drive.google.com/drive/folders/${s.driveId}` : `https://drive.google.com/file/d/${s.driveId}/view`, s.resourceKey)
+
 /* ---------- API ---------- */
 async function api(path: string, params: Record<string, string>, resourceKeys: string[] = []) {
   const { apiKey } = getConfig()

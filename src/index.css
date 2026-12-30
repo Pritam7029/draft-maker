@@ -403,3 +403,9 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .blk-act button { padding: 1px 6px; font-size: 12px; background: var(--surface2); color: var(--text2); }
 .blk-drop { position: absolute; left: 34px; right: 16px; height: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
 .blocks.dropping .prosemirror-dropcursor-block, .blocks.dropping .prosemirror-dropcursor-inline { display: none; }
+
+/* "Open in Google Drive" links */
+.footage a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.footage a:hover { text-decoration: underline; }
+.fp-open { margin-left: auto; flex-shrink: 0; padding: 4px 8px; border-radius: var(--r); }
+.fp-open:hover { background: var(--hover); }
