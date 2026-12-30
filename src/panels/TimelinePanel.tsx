@@ -349,7 +349,7 @@ export function TimelinePanel() {
           if (!sel.has(x.id)) setSel(new Set([x.id]))
           const lane = (e.currentTarget as HTMLElement).closest('.tl-lane') as HTMLElement
           const r = root.current!.getBoundingClientRect()
-          setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 300)), t: timeAt(e, lane), clipId: isV ? v.clipId : undefined })
+          setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 262)), t: timeAt(e, lane), clipId: isV ? v.clipId : undefined })
         }}>
         {isV && c?.thumb && <img src={c.thumb} referrerPolicy="no-referrer" alt="" draggable={false} />}
         {editing === x.id ? (

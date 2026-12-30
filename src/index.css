@@ -409,3 +409,5 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .footage a:hover { text-decoration: underline; }
 .fp-open { margin-left: auto; flex-shrink: 0; padding: 4px 8px; border-radius: var(--r); }
 .fp-open:hover { background: var(--hover); }
+.tl-ctx { max-height: 100%; overflow-y: auto; gap: 2px; }
+.tl-ctx button { padding: 3px 10px; flex-shrink: 0; white-space: nowrap; }
