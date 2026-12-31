@@ -36,6 +36,8 @@ main { flex: 1; display: flex; min-height: 0; }
 .menu-pop { position: absolute; right: 0; top: 32px; z-index: 1000; background: var(--surface); border: 1px solid var(--border2); border-radius: 8px; padding: 10px; width: 220px; display: flex; flex-direction: column; gap: 6px; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--border); width: 100%; }
 .small { font-size: 11px; margin: 0; }
+.versions { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
+.versions .save-as { margin-left: auto; background: transparent; border-color: var(--border2); }
 .title { margin: 10px 12px 0; font-size: 18px; font-weight: 600; border-color: transparent; background: transparent; }
 .title:focus { border-color: var(--border2); }
 .empty { margin: 24px; flex: 1; border: 2px dashed var(--border2); border-radius: 10px; display: grid; place-content: center; text-align: center; cursor: pointer; }
@@ -408,3 +410,11 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .blk-act button { padding: 1px 6px; font-size: 12px; background: var(--surface2); color: var(--text2); }
 .blk-drop { position: absolute; left: 34px; right: 16px; height: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
 .blocks.dropping .prosemirror-dropcursor-block, .blocks.dropping .prosemirror-dropcursor-inline { display: none; }
+
+/* "Open in Google Drive" links */
+.footage a { color: var(--accent); text-decoration: none; white-space: nowrap; }
+.footage a:hover { text-decoration: underline; }
+.fp-open { margin-left: auto; flex-shrink: 0; padding: 4px 8px; border-radius: var(--r); }
+.fp-open:hover { background: var(--hover); }
+.tl-ctx { max-height: 100%; overflow-y: auto; gap: 2px; }
+.tl-ctx button { padding: 3px 10px; flex-shrink: 0; white-space: nowrap; }

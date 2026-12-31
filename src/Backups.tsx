@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { openProject } from './lib/route'
+import { openProject, versionHash } from './lib/route'
 import { cloud, supabase } from './lib/store'
 
 /**
@@ -14,7 +14,7 @@ const LABEL: Record<string, string> = { scripts: 'Script', comments: 'Comment', 
 const KEY: Record<string, string> = { timelines: 'script_id' }
 const when = (iso: string) => new Date(iso).toLocaleString()
 const kb = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
-const name = (v: Version) => v.data?.title ?? v.data?.name ?? (v.data?.body ? String(v.data.body).slice(0, 60) : '') ?? ''
+const name = (v: Version) => (v.data?.parent_id ? `${v.data.title} (version ${v.data.version_no})` : v.data?.title) ?? v.data?.name ?? (v.data?.body ? String(v.data.body).slice(0, 60) : '') ?? ''
 const what = (v: Version) => v.op === 'DELETE' ? 'deleted' : v.op === 'INSERT' ? 'created' : v.op === 'SNAPSHOT' ? 'snapshot' : 'saved'
 
 export const backupsProjectFromHash = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('p')
@@ -63,8 +63,10 @@ export function Backups() {
 
   useEffect(() => {
     if (!supabase) return
-    supabase.from('scripts').select('id,title').order('updated_at', { ascending: false }).then(({ data }) => {
-      const ps = (data ?? []) as { id: string; title: string }[]
+    supabase.from('scripts').select('id,title,parent_id,version_no').order('updated_at', { ascending: false }).then(({ data }) => {
+      const rows = (data ?? []) as { id: string; title: string; parent_id: string | null; version_no: number }[]
+      const many = new Set(rows.map((r) => r.parent_id))
+      const ps = rows.map((r) => ({ id: r.id, title: r.parent_id || many.has(r.id) ? `${r.title} (version ${r.version_no})` : r.title }))
       setProjects(ps)
       setProjectId((p) => p ?? ps[0]?.id ?? null)
     })
@@ -92,7 +94,7 @@ export function Backups() {
       setMsg(`${LABEL[v.table_name]} restored.`)
       if (v.table_name === 'timelines' || v.table_name === 'scripts') {
         // Reload so open panels pick up the restored data
-        location.hash = `#/p/${v.project_id}`; location.reload()
+        location.hash = versionHash(v.project_id!); location.reload()
         return
       }
       await loadDeleted()

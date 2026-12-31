@@ -7,11 +7,20 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
 export const supabase: SupabaseClient | null = url && key ? createClient(url, key) : null
 export const cloud = !!supabase
 
+/** Id of the project a version belongs to. */
+export const rootId = (s: Script) => s.parent_id ?? s.id
+export const versionNo = (s: Script) => s.version_no ?? 1
+
 export interface Store {
+  /** Every version of every project. */
   listScripts(): Promise<Script[]>
   saveScript(s: Script, file?: File): Promise<void>
   getScript(id: string): Promise<Script | null>
-  /** Change only the given fields, so an old copy of the script text is never written back. */
+  /** All versions of a project, oldest first. */
+  listVersions(root: string): Promise<Script[]>
+  /** Copy a version with its comments and timeline into a new version. The source stays as it is. */
+  saveAsVersion(id: string): Promise<Script>
+  /** Change the given project fields on all its versions. Never writes script text. Takes the project's (version 1's) id. */
   patchScript(id: string, fields: Partial<Pick<Script, 'title' | 'status' | 'assignee_id'>>): Promise<void>
   /** Save the text only if the script is still at version `base`. Returns the new version, or null if someone else changed it. */
   saveHtml(id: string, html: string, base: string): Promise<string | null>
@@ -39,8 +48,31 @@ const localStore: Store = {
   async getScript(id) {
     return read<Script>('scripts').find((x) => x.id === id) ?? null
   },
+  async listVersions(root) {
+    return read<Script>('scripts').filter((x) => rootId(x) === root).sort((a, b) => versionNo(a) - versionNo(b))
+  },
+  async saveAsVersion(id) {
+    const all = read<Script>('scripts'), src = all.find((x) => x.id === id)
+    if (!src) throw new Error('Script not found')
+    const t = new Date().toISOString(), root = rootId(src)
+    const copy: Script = {
+      ...src, id: crypto.randomUUID(), parent_id: root, created_at: t, updated_at: t,
+      version_no: Math.max(...all.filter((x) => rootId(x) === root).map(versionNo)) + 1,
+    }
+    const comments = read<Comment>('comments')
+    const copies = comments.filter((c) => c.script_id === id).map((c) => {
+      const cid = crypto.randomUUID()
+      copy.html = copy.html.replaceAll(c.id, cid)
+      return { ...c, id: cid, script_id: copy.id }
+    })
+    write('comments', [...comments, ...copies])
+    const timeline = localStorage.getItem(LS + 'timeline:' + id)
+    if (timeline) localStorage.setItem(LS + 'timeline:' + copy.id, timeline)
+    write('scripts', [copy, ...all])
+    return copy
+  },
   async patchScript(id, fields) {
-    write('scripts', read<Script>('scripts').map((x) => (x.id === id ? { ...x, ...fields } : x)))
+    write('scripts', read<Script>('scripts').map((x) => (rootId(x) === id ? { ...x, ...fields } : x)))
   },
   async saveHtml(id, html, base) {
     const all = read<Script>('scripts')
@@ -50,8 +82,9 @@ const localStore: Store = {
     return updated_at
   },
   async deleteScript(id) {
-    write('scripts', read<Script>('scripts').filter((x) => x.id !== id))
-    write('comments', read<Comment>('comments').filter((x) => x.script_id !== id))
+    const all = read<Script>('scripts'), gone = new Set(all.filter((x) => x.id === id || x.parent_id === id).map((x) => x.id))
+    write('scripts', all.filter((x) => !gone.has(x.id)))
+    write('comments', read<Comment>('comments').filter((x) => !gone.has(x.script_id)))
   },
   async listComments(scriptId) {
     return read<Comment>('comments').filter((c) => c.script_id === scriptId)
@@ -97,8 +130,18 @@ const cloudStore = (sb: SupabaseClient): Store => ({
     if (error) throw error
     return data as Script | null
   },
+  async listVersions(root) {
+    const { data, error } = await sb.from('scripts').select('*').or(`id.eq.${root},parent_id.eq.${root}`).order('version_no')
+    if (error) throw error
+    return data as Script[]
+  },
+  async saveAsVersion(id) {
+    const { data, error } = await sb.rpc('save_as_version', { source_id: id })
+    if (error) throw error
+    return data as Script
+  },
   async patchScript(id, fields) {
-    const { error } = await sb.from('scripts').update(fields).eq('id', id)
+    const { error } = await sb.from('scripts').update(fields).or(`id.eq.${id},parent_id.eq.${id}`)
     if (error) throw error
   },
   async saveHtml(id, html, base) {

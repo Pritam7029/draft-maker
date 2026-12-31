@@ -5,9 +5,10 @@ import { Auth } from './Auth'
 import { Backups } from './Backups'
 import { DockLayout, PanelsMenu } from './DockLayout'
 import { Home } from './Home'
-import { isBackupsHash, openBackups, openProject, projectFromHash } from './lib/route'
-import { cloud, store, supabase } from './lib/store'
+import { isBackupsHash, isVersionHash, openBackups, openProject, projectFromHash, versionHash } from './lib/route'
+import { cloud, rootId, store, supabase } from './lib/store'
 import type { Script } from './lib/types'
+import { tl } from './timeline/store'
 import { useNarrationPlayback } from './narration/playback'
 import { AppContext, type AppState, type ScriptApi } from './state/AppContext'
 
@@ -46,16 +47,38 @@ function NarrationPlayback() { useNarrationPlayback(); return null }
 
 function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => void }) {
   const [current, setCurrent] = useState<Script | null>(null)
+  const [versions, setVersions] = useState<Script[]>([])
+  const [switching, setSwitching] = useState(false)
   const [err, setErr] = useState('')
   const [dock, setDock] = useState<DockviewApi | null>(null)
   const scriptApi = useRef<ScriptApi | null>(null)
 
   useEffect(() => {
-    store.listScripts().then((s) => {
-      const p = s.find((x) => x.id === projectId)
-      if (p) setCurrent(p); else openProject(null)
-    }).catch((e) => setErr(e.message))
+    const load = async () => {
+      const p = await store.getScript(projectId)
+      if (!p) return openProject(null)
+      const vs = await store.listVersions(rootId(p))
+      setVersions(vs)
+      setCurrent(isVersionHash() ? p : vs[vs.length - 1])
+    }
+    load().catch((e) => setErr(e.message))
   }, [projectId])
+
+  /** Save pending script and timeline edits of the open version, then open another one. */
+  const switchTo = async (target: () => Promise<Script | null>) => {
+    setErr('')
+    setSwitching(true) // no typing while the version changes
+    try {
+      if (scriptApi.current && !(await scriptApi.current.flush())) throw new Error('Your latest script changes are not saved yet. Sort that out first, then try again.')
+      await tl.flush()
+      const s = await target()
+      if (!s) throw new Error('That version no longer exists.')
+      setCurrent(s)
+      history.replaceState(null, '', versionHash(s.id)) // so a reload stays on this version
+      setVersions(await store.listVersions(rootId(s)))
+    } catch (e: any) { setErr(e.message ?? String(e)) }
+    finally { setSwitching(false) }
+  }
 
   const onScriptSaved = (s: Script) => setCurrent((c) => (c && c.id === s.id ? { ...c, ...s } : c))
 
@@ -63,13 +86,15 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
     if (!current) return
     const s: Script = { ...current, status: current.status === 'done' ? 'in_progress' : 'done' }
     setCurrent(s)
-    try { await store.patchScript(s.id, { status: s.status }) } catch (e: any) { setErr(e.message ?? String(e)) }
+    try { await store.patchScript(rootId(s), { status: s.status }) } catch (e: any) { setErr(e.message ?? String(e)) }
   }
 
   const ctx: AppState = useMemo(() => ({
-    current, setCurrent, onScriptSaved, scriptApi,
+    current, setCurrent, versions, onScriptSaved, scriptApi,
+    openVersion: (id) => switchTo(() => store.getScript(id)),
+    saveAsVersion: async () => { if (current) await switchTo(() => store.saveAsVersion(current.id)) },
     openUpload: () => openProject(null),
-  }), [current])
+  }), [current, versions])
 
   const done = current?.status === 'done'
   return (
@@ -82,12 +107,12 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
           {current && <button onClick={toggleDone}>{done ? 'Reopen' : 'Mark done'}</button>}
           <span className="spacer" />
           <PanelsMenu api={dock} />
-          {cloud && <button onClick={() => openBackups(projectId)} title="Version history and backups">History</button>}
+          {cloud && <button onClick={() => openBackups(current?.id ?? projectId)} title="Version history and backups">History</button>}
           {!cloud && <span className="muted">Local mode</span>}
           {signOut && <button onClick={signOut}>Sign out</button>}
         </header>
         {err && <div className="err bar">{err}</div>}
-        <main>{current && <DockLayout onApi={setDock} />}</main>
+        <main inert={switching}>{current && <DockLayout onApi={setDock} />}</main>
         <NarrationPlayback />
       </div>
     </AppContext.Provider>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { insertClip } from '../timeline/ops'
-import { clipUrl, frameUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, signedIn, signIn } from '../timeline/drive'
+import { clipUrl, driveClipLink, driveSourceLink, frameUrl, originalUrl, ensureServiceWorker, fetchSource, getConfig, hasLocalUrl, parseDriveLink, setConfig, signedIn, signIn } from '../timeline/drive'
 import { DND_CLIP, fmtTime, type Chunk, type Clip, type ClipDrag, type FootageSource } from '../timeline/types'
 import { Filmstrip, cachedPoster, posterFrame } from '../timeline/Filmstrip'
 import { addUpload, removeUpload, useUploads } from '../timeline/uploads'
@@ -139,6 +139,7 @@ export function FootagePanel() {
           {data.sources.map((s) => (
             <span key={s.id} className={`chip ${s.error ? 'bad' : ''}`} title={s.error || s.url}>
               {s.label}{s.error && ' ⚠'}
+              <a href={driveSourceLink(s)} target="_blank" rel="noreferrer" title="Open in Google Drive">↗</a>
               <button title="Reload" onClick={() => refresh(s)}>↻</button>
               <button title="Remove" onClick={() => removeSource(s.id)}>✕</button>
             </span>
@@ -199,6 +200,7 @@ export function FootagePanel() {
                   </div>
                 )}
               </div>
+              {driveClipLink(c) && <a className="fp-open" href={driveClipLink(c)!} target="_blank" rel="noreferrer" draggable={false} title="Open in Google Drive" aria-label={`Open ${c.name} in Google Drive`} onClick={(e) => e.stopPropagation()}>↗</a>}
               {c.origin === 'local' && <button className="ghost small fp-del" title="Remove this upload" onClick={(e) => { e.stopPropagation(); removeUploaded(c) }}>✕</button>}
             </div>
           ))}
@@ -335,6 +337,7 @@ function SourcePlayer({ clip }: { clip: Clip }) {
         </div>
         <span className="small muted">{valid ? `${fmtTime(valid.in)} – ${fmtTime(valid.out)} · ${fmtTime(valid.out - valid.in)}` : 'Drag across the strip to pick a chunk'}</span>
         <span className="spacer" />
+        {driveClipLink(clip) && <a className="small" href={driveClipLink(clip)!} target="_blank" rel="noreferrer">Open in Drive ↗</a>}
         <button className="ghost" disabled={!valid} onClick={save} title="Save this chunk to the clip (S)">Save chunk</button>
         <span className="drag-chip" draggable title="Drag onto the timeline"
           onDragStart={(e) => { e.dataTransfer.setData(DND_CLIP, JSON.stringify(payload)); e.dataTransfer.effectAllowed = 'copy' }}>Drag</span>

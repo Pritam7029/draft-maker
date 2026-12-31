@@ -105,6 +105,18 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
   const saveRef = useRef(save)
   saveRef.current = save
 
+  /** Save pending edits now (before switching or copying a version). False if they could not be saved. */
+  const flush = async () => {
+    sync.current?.flush() // script <-> timeline sync that is still waiting
+    for (let i = 0; i < 5; i++) {
+      while (busy.current) await new Promise((r) => setTimeout(r, 50))
+      if (!dirty.current || !editor) return true
+      window.clearTimeout(saveTimer.current)
+      await saveRef.current(editor.getHTML())
+    }
+    return !dirty.current
+  }
+
   /** Show a version that was saved elsewhere (Claude or another tab). */
   const loadRemote = (s: Script) => {
     if (!editor) return
@@ -207,6 +219,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     if (!editor) return
     scriptApi.current = {
       getText: () => editor.getText(),
+      flush,
       getHtml: () => editor.getHTML(),
       addComment: async (quote, body, author) => {
         const r = findQuote(editor.state.doc, quote)
