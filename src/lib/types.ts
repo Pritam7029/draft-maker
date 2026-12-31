@@ -7,6 +7,9 @@ export interface Script {
   status?: 'in_progress' | 'done'
   /** Team member this project is assigned to. */
   assignee_id?: string | null
+  /** Versions: version 1 is the project itself; later versions are their own rows pointing at it. */
+  parent_id?: string | null
+  version_no?: number
   created_at: string
   updated_at: string
 }
