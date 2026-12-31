@@ -6,6 +6,7 @@ import {
   removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
 } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
+import { driveClipLink } from '../timeline/drive'
 import { isPlayerMounted } from './PlayerPanel'
 import { DND_REF, ensureRefClip, focusRef, refRange, type Ref } from '../refs/store'
 import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
@@ -14,7 +15,7 @@ type Kind = 'v' | 's' | 'r'
 type Item = TLClip | TLScript | TLRef
 type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item> }
 const listKey = (k: 'v' | 's' | 'r') => (k === 'v' ? 'video' : k === 's' ? 'script' : 'refs') as 'video' | 'script' | 'refs'
-type Menu = { x: number; y: number; t: number } | null
+type Menu = { x: number; y: number; t: number; clipId?: string } | null
 const HEAD = 76 // px of track header
 let clipboard: ClipBoard | null = null
 
@@ -38,6 +39,7 @@ export function TimelinePanel() {
   const downX = useRef(0)
   const [box, setBox] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   const byId = new Map(data.clips.map((c) => [c.id, c]))
+  const menuLink = menu?.clipId ? driveClipLink(byId.get(menu.clipId)) : null
   const total = totalDuration(data)
   const [viewW, setViewW] = useState(800)
   const [, bump] = useState(0)
@@ -347,7 +349,7 @@ export function TimelinePanel() {
           if (!sel.has(x.id)) setSel(new Set([x.id]))
           const lane = (e.currentTarget as HTMLElement).closest('.tl-lane') as HTMLElement
           const r = root.current!.getBoundingClientRect()
-          setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 300)), t: timeAt(e, lane) })
+          setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 262)), t: timeAt(e, lane), clipId: isV ? v.clipId : undefined })
         }}>
         {isV && c?.thumb && <img src={c.thumb} referrerPolicy="no-referrer" alt="" draggable={false} />}
         {editing === x.id ? (
@@ -513,6 +515,7 @@ export function TimelinePanel() {
             ['Copy', cmd.copy], ['Cut', cmd.cut], ['Duplicate', cmd.duplicate],
             ['Paste at playhead', cmd.paste],
             ['Delete', () => cmd.del(false)], ['Ripple delete', () => cmd.del(true)],
+            ...(menuLink ? [['Open in Google Drive', () => window.open(menuLink, '_blank', 'noopener,noreferrer')]] : []),
           ].map(([l, f]) => <button key={l as string} onClick={() => { (f as () => void)(); setMenu(null); focus() }}>{l as string}</button>)}
         </div>
       )}
