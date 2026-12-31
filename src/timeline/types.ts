@@ -48,6 +48,7 @@ export interface TimelineData {
   script: TLScript[]
   refs: TLRef[]
   cues?: { id: string; t: string }[] // footage blocks (id + time text) when script and timeline last agreed
+  orderPending?: boolean // blocks were dragged in the script and the new order isn't saved to the timeline yet
   fps: number
   mediaRoot: string // local folder where the same files live, for Premiere relinking
   vLocked?: boolean

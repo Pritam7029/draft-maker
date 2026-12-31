@@ -192,3 +192,28 @@ export function applyCues(d: TimelineData, cues: Cue[], removed: Set<string>, re
   })
   return out
 }
+
+/** Put script passages in the order their text has in the script. Passages that aren't in the script stay where they are. */
+export function orderPassages(d: TimelineData, lines: string[]): TimelineData {
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim()
+  const now = [...d.script].sort((a, b) => a.start - b.start)
+  const free = [...now], want: string[] = []
+  for (const l of lines.map(norm)) {
+    const i = free.findIndex((s) => norm(s.text) === l)
+    if (i >= 0) want.push(free.splice(i, 1)[0].id)
+  }
+  const stay = longestInOrder(now.map((s) => s.id).filter((id) => want.includes(id)), want)
+  const moving = d.script.filter((s) => want.includes(s.id) && !stay.has(s.id))
+  let out = d
+  for (const m of moving) out = removeItems(out, new Set([m.id]), true)
+  want.forEach((id, i) => {
+    const item = moving.find((m) => m.id === id)
+    if (!item) return
+    const get = (x: string) => out.script.find((s) => s.id === x)
+    const prev = want.slice(0, i).reverse().map(get).find(Boolean), next = want.slice(i + 1).map(get).find(Boolean)
+    let start = prev ? prev.start + prev.dur : next ? next.start : item.start
+    start = out.script.find((s) => Math.abs(s.start - start) < 1e-3)?.start ?? start
+    out = { ...out, script: place(out.script, { ...item, start }, sLen) }
+  })
+  return out
+}

@@ -40,7 +40,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .title:focus { border-color: var(--border2); }
 .empty { margin: 24px; flex: 1; border: 2px dashed var(--border2); border-radius: 10px; display: grid; place-content: center; text-align: center; cursor: pointer; }
 .script-wrap { flex: 1; display: flex; min-height: 0; }
-.doc-col { flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; }
+.doc-col { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; min-width: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .save { font-size: 12px; color: var(--muted); margin-left: 6px; }
 .save.error { color: var(--danger); }
@@ -392,8 +392,18 @@ button.ghost.danger:hover:not(:disabled) { color: var(--danger); }
 .cue.warn { border-style: dashed; border-color: var(--danger); }
 .cue.warn > .cue-ui.small { color: var(--danger); }
 .blk-ui { position: absolute; z-index: 2; }
-.blk-handle { left: 10px; width: 24px; display: grid; place-content: center; color: var(--muted); cursor: grab; user-select: none; border-radius: 4px; }
-.blk-handle:hover { background: var(--hover); color: var(--text); }
+.blk-handle { left: 10px; width: 24px; cursor: grab; user-select: none; border-radius: 4px; touch-action: none; }
+.blk-handle:hover { background: rgba(255,255,255,.07); }
+.doc.blocks .tiptap > * { position: relative; }
+.doc.blocks .tiptap > *::after { content: '⠿'; position: absolute; left: -21px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; font-size: 13px; line-height: 1; }
+.cue { cursor: grab; } .cue-time { cursor: text; }
+.blk-ghost { position: fixed; left: 0; top: 0; z-index: 2000; opacity: .85; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.5); border-radius: var(--r); }
+.doc.blocks.blk-ghost { position: fixed; padding: 0; overflow: visible; }
+.doc.blocks.blk-ghost .tiptap { min-height: 0; max-width: none; }
+.doc.blocks.blk-ghost .tiptap > *::after { content: none; }
+.blk-dragging, .blk-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+.save-order { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 10px; white-space: nowrap; padding: 8px 8px 8px 14px; border-radius: 999px; background: var(--surface2); border: 1px solid var(--accent); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.save-order button { border-radius: 999px; }
 .blk-act { right: 20px; padding-top: 4px; display: flex; gap: 2px; }
 .blk-act button { padding: 1px 6px; font-size: 12px; background: var(--surface2); color: var(--text2); }
 .blk-drop { position: absolute; left: 34px; right: 16px; height: 2px; background: var(--accent); pointer-events: none; z-index: 3; }
