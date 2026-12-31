@@ -55,7 +55,7 @@ export function clipByName<C extends { name: string }>(clips: C[], name: string)
 }
 
 export type ScriptBlock =
-  | { type: 'narration'; text: string }
+  | { type: 'narration'; text: string; heading?: boolean }
   | { type: 'footage'; cueId: string | null; clipId: string | null; name: string; range: TimeRange | null }
 
 /** The script as an ordered list of blocks, e.g. to read narration aloud and skip footage. */
@@ -70,6 +70,6 @@ export function scriptBlocks(html: string): ScriptBlock[] {
       }
     el.querySelectorAll('br').forEach((b) => b.replaceWith('\n'))
     el.querySelectorAll('li').forEach((li) => li.append('\n'))
-    return { type: 'narration', text: (el.textContent ?? '').trim() }
+    return { type: 'narration', text: (el.textContent ?? '').trim(), ...(/^H\d$/.test(el.tagName) ? { heading: true } : {}) }
   }).filter((b) => b.type === 'footage' || b.text)
 }

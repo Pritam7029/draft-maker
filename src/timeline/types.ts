@@ -34,7 +34,10 @@ export interface FootageSource {
 /** A clip segment placed on the A-roll track. Times in seconds. */
 export interface TLClip { id: string; clipId: string; start: number; in: number; out: number }
 /** A script passage placed on the script track. */
-export interface TLScript { id: string; text: string; start: number; dur: number }
+export interface TLScript {
+  id: string; text: string; start: number; dur: number
+  off?: number // seconds into the narration where this block starts (set when a block is cut in two)
+}
 /** A reference placed on the reference track (title/tags copied so export works offline). */
 export interface TLRef { id: string; refId: string; title: string; tags: string[]; start: number; dur: number }
 
@@ -52,6 +55,8 @@ export interface TimelineData {
   sLocked?: boolean
   rLocked?: boolean
   vMuted?: boolean
+  sMuted?: boolean // narration muted
+  voice?: { id: string; name: string; model: string } // ElevenLabs voice for the script track
 }
 
 export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], refs: [], fps: 25, mediaRoot: '' })

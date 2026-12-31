@@ -220,6 +220,7 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
     scriptApi.current = {
       getText: () => editor.getText(),
       flush,
+      getHtml: () => editor.getHTML(),
       addComment: async (quote, body, author) => {
         const r = findQuote(editor.state.doc, quote)
         if (!r) return false

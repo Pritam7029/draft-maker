@@ -7,6 +7,8 @@ export interface ScriptApi {
   getText(): string
   /** Save pending edits now. Returns false if they could not be saved. */
   flush(): Promise<boolean>
+  /** Current HTML of the open script, including unsaved typing. */
+  getHtml(): string
   /** Anchor a comment on the first match of `quote`. Returns false if the quote isn't found. */
   addComment(quote: string, body: string, author?: string): Promise<boolean>
 }
