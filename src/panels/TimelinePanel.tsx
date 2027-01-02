@@ -21,7 +21,7 @@ type Item = TLClip | TLScript | TLRef
 type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item>; before: TimelineData }
 const listKey = (k: 'v' | 's' | 'r') => (k === 'v' ? 'video' : k === 's' ? 'script' : 'refs') as 'video' | 'script' | 'refs'
 type Menu = { x: number; y: number; t: number; clipId?: string } | null
-const HEAD = 76 // px of track header
+const HEAD = 64 // px of track header: must equal .tl-head's width in index.css, or the playhead is drawn off its time
 let clipboard: ClipBoard | null = null
 
 export function TimelinePanel() {

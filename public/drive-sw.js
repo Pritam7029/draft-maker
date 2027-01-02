@@ -1,6 +1,16 @@
 /* Streams Google Drive videos to <video> elements with Range support.
    /drive-media/<fileId>?k=<apiKey>|t=<oauthToken>&rk=<resourceKey> */
 const CHUNK = 8 * 1024 * 1024
+const sizes = new Map()
+/** File size from Drive's metadata (cached per file). */
+async function sizeOf(id, mediaUrl, headers) {
+  if (sizes.has(id)) return sizes.get(id)
+  const u = new URL(mediaUrl)
+  u.searchParams.delete('alt'); u.searchParams.set('fields', 'size')
+  const h = new Headers(headers); h.delete('Range')
+  try { const j = await (await fetch(u, { headers: h })).json(); if (j.size) sizes.set(id, Number(j.size)) } catch { /* unknown */ }
+  return sizes.get(id)
+}
 self.addEventListener('install', () => self.skipWaiting())
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()))
 self.addEventListener('fetch', (e) => {
@@ -43,11 +53,23 @@ self.addEventListener('fetch', (e) => {
       try { msg = (await r.json()).error.message } catch { /* keep */ }
       return new Response(msg, { status: r.status, statusText: msg.slice(0, 120).replace(/[^\x20-\x7e]/g, ''), headers: { 'X-Drive-Error': encodeURIComponent(msg) } })
     }
-    if (!head) return r
-    const total = (r.headers.get('content-range') || '').split('/')[1]
-    const hh = new Headers({ 'Accept-Ranges': 'bytes', 'Content-Type': r.headers.get('content-type') || 'video/mp4' })
-    if (total && total !== '*') hh.set('Content-Length', total)
-    r.body?.cancel()
-    return new Response(null, { status: 200, headers: hh })
+    // Google doesn't expose Content-Range / Content-Length to pages, so rebuild them: without the file size,
+    // readers that jump to the end (e.g. MP4s with the index at the end) fail.
+    const size = await sizeOf(id, t, h)
+    const type = r.headers.get('content-type') || 'video/mp4'
+    if (head) {
+      r.body?.cancel()
+      const hh = new Headers({ 'Accept-Ranges': 'bytes', 'Content-Type': type })
+      if (size) hh.set('Content-Length', String(size))
+      return new Response(null, { status: 200, headers: hh })
+    }
+    const m2 = /^bytes=(\d+)-/.exec(range || '')
+    if (r.status !== 206 || !m2 || !size) return r
+    const buf = await r.arrayBuffer()
+    const start = Number(m2[1])
+    return new Response(buf, { status: 206, headers: {
+      'Accept-Ranges': 'bytes', 'Content-Type': type, 'Content-Length': String(buf.byteLength),
+      'Content-Range': `bytes ${start}-${start + buf.byteLength - 1}/${size}`,
+    } })
   })())
 })
