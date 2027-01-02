@@ -104,9 +104,14 @@ export const tl = {
     const s = redoStack.pop(); if (!s) return
     undoStack.push(snapOf(state.data)); state = { ...state, data: { ...state.data, ...s } }; syncFlags(); emit(); persist()
   },
-  setPlayhead(t: number) { state = { ...state, playhead: Math.max(0, t) }; emit() },
-  setPlaying(p: boolean, rate = 1) { state = { ...state, playing: p, rate: p ? rate : 1 }; emit() },
+  // A parked playhead always sits exactly on a frame, so the ruler, clip edges and the player agree
+  setPlayhead(t: number) { state = { ...state, playhead: state.playing ? Math.max(0, t) : onFrame(t, state.data.fps) }; emit() },
+  setPlaying(p: boolean, rate = 1) {
+    state = { ...state, playing: p, rate: p ? rate : 1, playhead: p ? state.playhead : onFrame(state.playhead, state.data.fps) }; emit()
+  },
 }
+
+const onFrame = (t: number, fps?: number) => { const f = fps && fps > 0 ? fps : 30; return Math.max(0, Math.round(t * f) / f) }
 
 /** Subscribe a panel to the timeline of the given script. */
 export function useTimeline(scriptId: string | null | undefined) {

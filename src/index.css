@@ -242,8 +242,8 @@ button.primary:hover:not(:disabled) { background: #8f9cff; }
 .tl-item.v { background: var(--clip); border: 1px solid var(--clip-border); color: var(--text); }
 .tl-item.s { background: var(--surface2); border: 1px solid var(--border2); border-left: 2px solid var(--accent); color: var(--text2); }
 .tl-item.sel { outline: 1.5px solid #fff; outline-offset: -1px; }
-.tl-playhead { background: var(--accent); width: 1px; }
-.tl-playhead::before { content: ''; position: absolute; top: 0; left: -5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
+.tl-playhead { background: var(--accent); width: 1px; margin-left: 0; }
+.tl-playhead::before { content: ''; position: absolute; top: 0; left: -4.5px; border: 5px solid transparent; border-top: 7px solid var(--accent); }
 .tick { border-left-color: var(--border2); color: var(--muted); }
 .marquee { position: absolute; border: 1px solid var(--accent); background: rgba(124,140,255,.1); pointer-events: none; z-index: 5; }
 .pl-bar { background: var(--panel); }
