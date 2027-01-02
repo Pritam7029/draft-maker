@@ -1,10 +1,14 @@
 import type { Editor } from '@tiptap/react'
+import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { applyCues, longestInOrder, orderPassages, removeItems, type Cue } from '../timeline/ops'
 import { tl } from '../timeline/store'
 import type { Clip, TimelineData, TLClip } from '../timeline/types'
 import { clipByName, cueText, matchTyped, parseRange, sameTime } from './cues'
+
+/** A stretch of footage to put at the top-level block at `pos`: in its place, or under it. */
+export interface Placement { pos: number; replace: boolean; clipId: string; name: string; in: number; out: number }
 
 interface Block { pos: number; node: PMNode; id: string | null }
 const META = 'cueSync'
@@ -259,6 +263,36 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
         tl.endGesture()
         finish()
       })
+    },
+    /**
+     * Put many footage blocks in the script, and their clips on the timeline, in one step.
+     * It is undone in the script (↶): undoing only the timeline would delete the blocks and leave the
+     * lines they replaced missing. Returns false if the script is no longer `doc`.
+     */
+    place(doc: PMNode, clips: (have: Clip[]) => Clip[], places: Placement[]): boolean {
+      if (!canRun() || timer !== undefined || !editor.state.doc.eq(doc)) return false
+      guarded(() => {
+        tl.update((d) => ({ ...d, clips: clips(d.clips) }))
+        const { tr, schema } = editor.state
+        const at = new Map<number, Placement[]>()
+        for (const p of places) at.set(p.pos, [...(at.get(p.pos) ?? []), p])
+        for (const [pos, list] of [...at].sort((a, b) => b[0] - a[0])) {
+          const top = doc.nodeAt(pos)!
+          let comment = undefined as PMNode['marks'][number] | undefined // a comment on a replaced line moves to its first block
+          if (list[0].replace) top.descendants((n) => { comment ??= n.marks.find((m) => m.type.name === 'comment') })
+          const nodes = list.map((p, i) => schema.nodes.footage.create({ cueId: crypto.randomUUID(), clipId: p.clipId, name: p.name }, schema.text(cueText(p), !i && comment ? [comment] : [])))
+          let end = pos + top.nodeSize
+          if (list[0].replace) tr.replaceWith(pos, end, nodes)
+          else {
+            for (let n = doc.nodeAt(end); n?.type.name === 'footage'; n = end < doc.content.size ? doc.nodeAt(end) : null) end += n.nodeSize
+            tr.insert(end, nodes)
+          }
+        }
+        if (tr.docChanged) editor.view.dispatch(closeHistory(tr).setMeta(META, true))
+        toTimeline({ remove: true, reorder: false }); toScript(false); finish()
+        if (places.length) tl.clearUndo()
+      })
+      return true
     },
     /** Add a footage block at a top-level position. */
     insertBlock(pos: number, clip?: { id: string; name: string }, range?: { in: number; out: number }) {

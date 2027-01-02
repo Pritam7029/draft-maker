@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { Clip } from './types'
+import { isStill, type Clip } from './types'
 
 /**
  * 360p proxies. Drive only serves the original file, so we make a small 360p copy in the browser
@@ -24,7 +24,7 @@ const set = (key: string, s: ProxyState | null) => {
 }
 export const useProxies = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => store)
 export const proxyKey = (c: Clip) =>
-  c.origin === 'drive' ? c.driveId || null : c.origin === 'local' || c.origin === 'url' ? `${c.origin}-${c.id}` : null
+  isStill(c) ? null : c.origin === 'drive' ? c.driveId || null : c.origin === 'local' || c.origin === 'url' ? `${c.origin}-${c.id}` : null
 
 /** Queue a 360p copy for every clip that doesn't have one yet (failed ones are left alone). */
 /** Files above this size are never converted automatically: the browser would have to download all of it. */

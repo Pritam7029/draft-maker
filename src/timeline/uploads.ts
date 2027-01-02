@@ -3,7 +3,7 @@ import { hasLocalUrl, setLocalUrl } from './drive'
 import type { Clip } from './types'
 
 /**
- * Uploaded videos are copied into this browser's private storage (OPFS), so they still play after
+ * Uploaded videos and images are copied into this browser's private storage (OPFS), so they still play after
  * a reload. They are not sent online: on another computer the same file has to be uploaded again.
  */
 export type SaveState = { status: 'saving' | 'error'; progress: number; error?: string }

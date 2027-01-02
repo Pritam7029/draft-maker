@@ -24,6 +24,7 @@ self.addEventListener('fetch', (e) => {
       const size = Number(u.searchParams.get('c')) > 0 ? Number(u.searchParams.get('c')) * 1024 * 1024 : CHUNK
       range = `bytes=${start}-${Math.min(end, start + size - 1)}`
     }
+    if (e.request.destination === 'image') range = null // pictures are loaded whole
     if (range) h.set('Range', range)
     const tok = u.searchParams.get('t'), key = u.searchParams.get('k'), rk = u.searchParams.get('rk')
     if (tok) h.set('Authorization', 'Bearer ' + tok)
