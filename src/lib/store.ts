@@ -10,6 +10,7 @@ export const cloud = !!supabase
 /** Id of the project a version belongs to. */
 export const rootId = (s: Script) => s.parent_id ?? s.id
 export const versionNo = (s: Script) => s.version_no ?? 1
+export const versionLabel = (s: Pick<Script, 'version_no' | 'version_name'>) => s.version_name || `Version ${s.version_no ?? 1}`
 
 export interface Store {
   /** Every version of every project. */
@@ -20,6 +21,10 @@ export interface Store {
   listVersions(root: string): Promise<Script[]>
   /** Copy a version with its comments and timeline into a new version. The source stays as it is. */
   saveAsVersion(id: string): Promise<Script>
+  /** Add an empty version to the same project. Keeps the footage list; no text, comments or timeline items. */
+  newBlankVersion(id: string): Promise<Script>
+  /** Rename one version's tab. null goes back to "Version N". */
+  renameVersion(id: string, name: string | null): Promise<void>
   /** Change the given project fields on all its versions. Never writes script text. Takes the project's (version 1's) id. */
   patchScript(id: string, fields: Partial<Pick<Script, 'title' | 'status' | 'assignee_id'>>): Promise<void>
   /** Save the text only if the script is still at version `base`. Returns the new version, or null if someone else changed it. */
@@ -56,7 +61,7 @@ const localStore: Store = {
     if (!src) throw new Error('Script not found')
     const t = new Date().toISOString(), root = rootId(src)
     const copy: Script = {
-      ...src, id: crypto.randomUUID(), parent_id: root, created_at: t, updated_at: t,
+      ...src, id: crypto.randomUUID(), parent_id: root, version_name: null, created_at: t, updated_at: t,
       version_no: Math.max(...all.filter((x) => rootId(x) === root).map(versionNo)) + 1,
     }
     const comments = read<Comment>('comments')
@@ -70,6 +75,22 @@ const localStore: Store = {
     if (timeline) localStorage.setItem(LS + 'timeline:' + copy.id, timeline)
     write('scripts', [copy, ...all])
     return copy
+  },
+  async newBlankVersion(id) {
+    const all = read<Script>('scripts'), src = all.find((x) => x.id === id)
+    if (!src) throw new Error('Script not found')
+    const t = new Date().toISOString(), root = rootId(src)
+    const blank: Script = {
+      ...src, id: crypto.randomUUID(), parent_id: root, html: '<p></p>', file_path: null, version_name: null, created_at: t, updated_at: t,
+      version_no: Math.max(...all.filter((x) => rootId(x) === root).map(versionNo)) + 1,
+    }
+    const timeline = JSON.parse(localStorage.getItem(LS + 'timeline:' + id) || 'null')
+    if (timeline) localStorage.setItem(LS + 'timeline:' + blank.id, JSON.stringify({ ...timeline, video: [], script: [], refs: [], cues: undefined, orderPending: undefined }))
+    write('scripts', [blank, ...all])
+    return blank
+  },
+  async renameVersion(id, name) {
+    write('scripts', read<Script>('scripts').map((x) => (x.id === id ? { ...x, version_name: name } : x)))
   },
   async patchScript(id, fields) {
     write('scripts', read<Script>('scripts').map((x) => (rootId(x) === id ? { ...x, ...fields } : x)))
@@ -139,6 +160,15 @@ const cloudStore = (sb: SupabaseClient): Store => ({
     const { data, error } = await sb.rpc('save_as_version', { source_id: id })
     if (error) throw error
     return data as Script
+  },
+  async newBlankVersion(id) {
+    const { data, error } = await sb.rpc('new_blank_version', { source_id: id })
+    if (error) throw error
+    return data as Script
+  },
+  async renameVersion(id, name) {
+    const { error } = await sb.from('scripts').update({ version_name: name }).eq('id', id)
+    if (error) throw error
   },
   async patchScript(id, fields) {
     const { error } = await sb.from('scripts').update(fields).or(`id.eq.${id},parent_id.eq.${id}`)

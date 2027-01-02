@@ -37,7 +37,13 @@ main { flex: 1; display: flex; min-height: 0; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--border); width: 100%; }
 .small { font-size: 11px; margin: 0; }
 .versions { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px 0; }
-.versions .save-as { margin-left: auto; background: transparent; border-color: var(--border2); }
+.versions .save-as { background: transparent; border-color: var(--border2); }
+.version-tab { display: inline-flex; background: var(--surface2); border-radius: var(--r); max-width: 100%; }
+.version-tab.on { background: var(--accent-weak); }
+.version-tab button { background: transparent; }
+.version-tab.on button { color: var(--accent); }
+.version-tab button[role=tab] { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.version-tab .version-edit { padding: 4px 8px 4px 0; }
 .title { margin: 10px 12px 0; font-size: 18px; font-weight: 600; border-color: transparent; background: transparent; }
 .title:focus { border-color: var(--border2); }
 .empty { margin: 24px; flex: 1; border: 2px dashed var(--border2); border-radius: 10px; display: grid; place-content: center; text-align: center; cursor: pointer; }
