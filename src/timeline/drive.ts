@@ -107,7 +107,7 @@ async function api(path: string, params: Record<string, string>, resourceKeys: s
 }
 
 const FIELDS = 'id,name,mimeType,size,thumbnailLink,resourceKey,videoMediaMetadata(width,height,durationMillis),shortcutDetails(targetId,targetMimeType,targetResourceKey)'
-const isMedia = (m?: string) => !!m && (m.startsWith('video/') || m.startsWith('audio/'))
+const isMedia = (m?: string) => !!m && (m.startsWith('video/') || m.startsWith('audio/') || m.startsWith('image/'))
 
 function toClip(f: any, src: FootageSource, folder: string): Clip {
   const v = f.videoMediaMetadata
@@ -119,12 +119,21 @@ function toClip(f: any, src: FootageSource, folder: string): Clip {
   }
 }
 
-/** List every video in a Drive folder (and its subfolders, 4 levels deep) or a single file link. */
+/** Look up one file linked in a script. */
+export async function fetchFile(driveId: string, resourceKey?: string): Promise<Clip> {
+  const f = await api(`/files/${driveId}`, { fields: FIELDS, supportsAllDrives: 'true' }, resourceKey ? [`${driveId}/${resourceKey}`] : [])
+  if (!isMedia(f.mimeType)) throw new Error(`"${f.name}" is not a video or image`)
+  // Listed thumbnails expire after a few hours; this address doesn't
+  return { ...toClip(f, { id: '' } as FootageSource, ''), sourceId: undefined, folder: undefined, resourceKey: f.resourceKey ?? resourceKey, thumb: driveThumb(driveId, 320) }
+}
+export const driveThumb = (id: string, width: number) => `https://drive.google.com/thumbnail?id=${id}&sz=w${width}`
+
+/** List every video and image in a Drive folder (and its subfolders, 4 levels deep) or a single file link. */
 export async function fetchSource(src: FootageSource): Promise<{ label: string; clips: Clip[] }> {
   const rk = (id: string, key?: string) => (key ? [`${id}/${key}`] : [])
   const root = await api(`/files/${src.driveId}`, { fields: FIELDS, supportsAllDrives: 'true' }, rk(src.driveId, src.resourceKey))
   if (root.mimeType !== FOLDER) {
-    if (!isMedia(root.mimeType)) throw new Error(`"${root.name}" is not a video file`)
+    if (!isMedia(root.mimeType)) throw new Error(`"${root.name}" is not a video or image`)
     return { label: root.name, clips: [toClip(root, src, '')] }
   }
   const clips: Clip[] = []

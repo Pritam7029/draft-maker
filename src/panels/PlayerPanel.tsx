@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
+import { StillImage } from '../timeline/StillImage'
 import { clipUrl, ensureServiceWorker, originalUrl } from '../timeline/drive'
 import { driveError, ensureProxies, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
 import { useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
 import { voiceAt } from '../narration/playback'
 import { useNarration } from '../narration/store'
-import { clipEnd, fmtTime, totalDuration, type TLClip } from '../timeline/types'
+import { clipEnd, fmtTime, isStill, totalDuration, type TimelineData, type TLClip } from '../timeline/types'
 
 let mounted = 0
 export const isPlayerMounted = () => mounted > 0
 
 const activeAt = (video: TLClip[], t: number) => video.find((c) => t >= c.start - 1e-4 && t < clipEnd(c) - 1e-4)
+
+const stillAt = (d: TimelineData, a: TLClip | undefined) => !!a && isStill(d.clips.find((c) => c.id === a.clipId))
 
 /** Program monitor: plays the timeline (A-roll clips back to back, script passage as a caption). */
 export function PlayerPanel() {
@@ -33,7 +36,8 @@ export function PlayerPanel() {
   const byId = new Map(data.clips.map((c) => [c.id, c]))
   const act = activeAt(data.video, playhead)
   const px = useProxies()
-  const src = act ? clipUrl(byId.get(act.clipId)) : null
+  const still = act && isStill(byId.get(act.clipId)) ? byId.get(act.clipId)! : null
+  const src = act && !still ? clipUrl(byId.get(act.clipId)) : null
   const loading = useVideoLoading(v, src)
   // Clips on the timeline get their 360p copy first, in timeline order
   const order = [...data.video].sort((a, b) => a.start - b.start).map((c) => c.clipId).join(',')
@@ -43,7 +47,8 @@ export function PlayerPanel() {
   // Preload the next clip (only when it's a fast local/360p file, so it doesn't steal bandwidth)
   const next = act ? [...data.video].sort((a, b) => a.start - b.start).find((c) => c.start >= clipEnd(act) - 1e-3) : undefined
   const nextClip = next ? byId.get(next.clipId) : undefined
-  const nextSrc = nextClip && (nextClip.origin !== 'drive' || (px.useProxies && px.byKey[proxyKey(nextClip) ?? '']?.status === 'done')) ? clipUrl(nextClip) : null
+  const nextStill = isStill(nextClip) ? clipUrl(nextClip) : null
+  const nextSrc = nextClip && !nextStill && (nextClip.origin !== 'drive' || (px.useProxies && px.byKey[proxyKey(nextClip) ?? '']?.status === 'done')) ? clipUrl(nextClip) : null
   const actClip = act ? byId.get(act.clipId) : undefined
   const actState = actClip && proxyKey(actClip) ? px.byKey[proxyKey(actClip)!] : undefined
   const line = data.script.find((s) => playhead >= s.start && playhead < s.start + s.dur)
@@ -82,7 +87,8 @@ export function PlayerPanel() {
         if (t <= 0) { tl.setPlayhead(0); tl.setPlaying(false); return }
         tl.setPlayhead(t); raf = requestAnimationFrame(tick); return
       }
-      if (a && el && loadedSrc.current && !el.seeking && el.readyState >= 2 && !el.paused) t = a.start + (el.currentTime - a.in)
+      if (stillAt(st.data, a)) t = st.playhead + dt * st.rate // a still image has no clock of its own
+      else if (a && el && loadedSrc.current && !el.seeking && el.readyState >= 2 && !el.paused) t = a.start + (el.currentTime - a.in)
       else if (a && el && loadedSrc.current) t = st.playhead // waiting for the clip to load/seek
       else t = st.playhead + dt * st.rate
       if (a && t >= clipEnd(a) - 0.02) t = clipEnd(a)
@@ -103,11 +109,13 @@ export function PlayerPanel() {
       <div className="pl-screen" onClick={() => tl.setPlaying(!playing)}>
         <video ref={v} playsInline preload="auto" style={{ visibility: act && src ? 'visible' : 'hidden' }}
           onError={async () => { const m = src && await driveError(src); setPlayErr(m || 'This clip could not be played.') }} onLoadedData={() => setPlayErr('')} />
-        {playErr && act && <div className="pl-gap err small pl-err">{playErr}</div>}
+        {still && <StillImage key={still.id} clip={still} />}
+        {nextStill && <img key={nextStill} src={nextStill} alt="" className="preload" />}
+        {playErr && act && src && <div className="pl-gap err small pl-err">{playErr}</div>}
         {nextSrc && nextSrc !== src && <video key={nextSrc} src={nextSrc} preload="auto" muted className="preload" onLoadedData={(e) => { if (next) e.currentTarget.currentTime = next.in }} />}
         {act && src && loading && !playErr && <Spinner label={actState?.status === 'done' && px.useProxies ? 'Loading…' : actState?.status === 'working' ? `Loading original · 360p copy ${Math.round(actState.progress * 100)}%` : 'Loading original from Drive…'} />}
         {!act && <div className="pl-gap muted">{data.video.length ? '' : 'Timeline preview'}</div>}
-        {act && !src && <div className="pl-gap muted">Clip not playable here (add API key / relink)</div>}
+        {act && !src && !still && <div className="pl-gap muted">Clip not playable here (add API key / relink)</div>}
         {showText && line && <div className="pl-caption">{line.text}</div>}
         {refNow && <div className="pl-ref" title={refNow.title}>{refNow.tags.length ? refNow.tags.map((t) => '#' + t).join(' ') : refNow.title}</div>}
       </div>

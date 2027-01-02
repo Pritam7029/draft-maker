@@ -1,4 +1,4 @@
-/** A video file in the footage bin (from Google Drive or picked from disk). */
+/** A video or still image in the footage bin (from Google Drive or picked from disk). */
 export interface Clip {
   id: string
   name: string
@@ -16,6 +16,8 @@ export interface Clip {
   height?: number
   thumb?: string
   chunks?: Chunk[] // saved sub-ranges of this clip
+  fromScript?: boolean // linked in the script
+  link?: string // the link in the script this image was copied from
 }
 
 export interface Chunk { id: string; in: number; out: number }
@@ -60,6 +62,10 @@ export interface TimelineData {
 }
 
 export const emptyTimeline = (): TimelineData => ({ sources: [], clips: [], video: [], script: [], refs: [], fps: 25, mediaRoot: '' })
+
+/** Still images have no length of their own: on the timeline they last as long as you stretch them. */
+export const STILL_SECONDS = 5
+export const isStill = (c: Clip | undefined) => !!c?.mime?.startsWith('image/')
 
 export const clipLen = (c: TLClip) => c.out - c.in
 export const clipEnd = (c: TLClip) => c.start + c.out - c.in

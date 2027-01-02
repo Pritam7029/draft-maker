@@ -86,6 +86,8 @@ export const tl = {
     syncFlags(); emit()
     if (state.loaded) persist()
   },
+  /** Forget undo steps, after a change that must be undone in the script instead. */
+  clearUndo() { undoStack = []; redoStack = []; syncFlags(); emit() },
   /** Group a drag (many updates) into one undo step. */
   beginGesture() { if (gesture) return; undoStack = [...undoStack.slice(-199), snapOf(state.data)]; redoStack = []; gesture = true; syncFlags(); emit() },
   endGesture() {

@@ -6,12 +6,13 @@ import {
   removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
 } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
-import { driveClipLink } from '../timeline/drive'
+import { clipUrl, driveClipLink } from '../timeline/drive'
+import { BuildFromScript } from '../BuildFromScript'
 import { NarrationMenu } from '../narration/NarrationMenu'
 import { audioOf, useNarration } from '../narration/store'
 import { isPlayerMounted } from './PlayerPanel'
 import { DND_REF, ensureRefClip, focusRef, refRange, type Ref } from '../refs/store'
-import { DND_CLIP, clipEnd, fmtTime, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
+import { DND_CLIP, clipEnd, fmtTime, isStill, totalDuration, type ClipDrag, type TimelineData, type TLClip, type TLRef, type TLScript } from '../timeline/types'
 
 type Kind = 'v' | 's' | 'r'
 type Item = TLClip | TLScript | TLRef
@@ -111,7 +112,12 @@ export function TimelinePanel() {
           const o = drag.orig.get(drag.id) as TLClip
           const src = byId.get(o.clipId)?.duration ?? Infinity
           let n: TLClip
-          if (drag.mode === 'l') {
+          if (isStill(byId.get(o.clipId))) {
+            // A still image stretches freely from both ends
+            const s = drag.mode === 'l' ? Math.min(Math.max(0, sn(o.start + dt)), clipEnd(o) - 0.2) : o.start
+            const end = drag.mode === 'l' ? clipEnd(o) : Math.max(o.start + 0.2, sn(clipEnd(o) + dt))
+            n = { ...o, start: s, in: 0, out: end - s }
+          } else if (drag.mode === 'l') {
             const s = sn(o.start + dt)
             const inS = Math.min(Math.max(0, o.in - o.start, o.in + (s - o.start)), o.out - 0.2)
             n = { ...o, in: inS, start: o.start + (inS - o.in) }
@@ -341,9 +347,9 @@ export function TimelinePanel() {
     const c = isV ? byId.get(v.clipId) : undefined
     const label = isV ? c?.name ?? 'missing clip' : isR ? (rf.tags.length ? rf.tags.map((t) => '#' + t).join(' ') : rf.title) : s.text
     return (
-      <div key={x.id} className={`tl-item ${kind} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''} ${kind === 's' && audioOf(data, s) ? 'voiced' : ''}`}
+      <div key={x.id} className={`tl-item ${kind} ${isStill(c) ? 'still' : ''} ${sel.has(x.id) ? 'sel' : ''} ${tool === 'razor' ? 'razor' : ''} ${kind === 's' && audioOf(data, s) ? 'voiced' : ''}`}
         style={{ left: x.start * pps, width: Math.max(3, len * pps) }}
-        title={isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References` : s.text}
+        title={isStill(c) ? `${label}\nImage · ${fmtTime(len)} · drag an edge to change how long it stays` : isV ? `${label}\nSource ${fmtTime(v.in)} → ${fmtTime(v.out)} · ${fmtTime(len)}` : isR ? `${rf.title}\n${label}\nClick to open in References` : s.text}
         onPointerDown={(e) => { downX.current = e.clientX; onItemDown(e, kind, 'move', x) }}
         onClick={(e) => { if (isR && tool === 'select' && Math.abs(e.clientX - downX.current) < 4 && !e.shiftKey && !e.ctrlKey && !e.metaKey) focusRef(rf.refId) }}
         onDoubleClick={() => { if (kind === 's' && !locked('s')) setEditing(x.id) }}
@@ -354,7 +360,7 @@ export function TimelinePanel() {
           const r = root.current!.getBoundingClientRect()
           setMenu({ x: Math.min(e.clientX - r.left, r.width - 180), y: Math.max(0, Math.min(e.clientY - r.top, r.height - 262)), t: timeAt(e, lane), clipId: isV ? v.clipId : undefined })
         }}>
-        {isV && c?.thumb && <img src={c.thumb} referrerPolicy="no-referrer" alt="" draggable={false} />}
+        {isV && (c?.thumb || isStill(c)) && <img src={c!.thumb ?? clipUrl(c) ?? undefined} referrerPolicy="no-referrer" alt="" draggable={false} />}
         {editing === x.id ? (
           <textarea autoFocus defaultValue={s.text} onPointerDown={(e) => e.stopPropagation()}
             onBlur={(e) => { const t = e.target.value.trim(); setEditing(null); if (t && t !== s.text) tl.update((d) => ({ ...d, script: d.script.map((y) => (y.id === s.id ? { ...y, text: t, off: undefined } : y)) })) }}
@@ -396,6 +402,7 @@ export function TimelinePanel() {
         </div>
         <div className="grp">
           {B('+ Selected text', 'Add the text selected in the script', addSelection)}
+          <BuildFromScript key={current.id} scriptId={current.id} />
           {B('Script → track', 'Fill the script track with every paragraph', addAllParagraphs)}
         </div>
         <NarrationMenu key={current.id} data={data} getHtml={() => scriptApi.current?.getHtml() ?? current.html} />

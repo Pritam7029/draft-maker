@@ -1,5 +1,9 @@
 import { createContext, useContext } from 'react'
+import type { Node as PMNode } from '@tiptap/pm/model'
+import type { Placement } from '../lib/cueSync'
+import type { ScriptItem } from '../lib/links'
 import type { Script } from '../lib/types'
+import type { Clip } from '../timeline/types'
 
 /** Lets other panels (e.g. AI chat) read the script and drop comments into it. */
 export interface ScriptApi {
@@ -11,6 +15,10 @@ export interface ScriptApi {
   getHtml(): string
   /** Anchor a comment on the first match of `quote`. Returns false if the quote isn't found. */
   addComment(quote: string, body: string, author?: string): Promise<boolean>
+  /** The links in the script with their times. Saves the script first. */
+  scanLinks(): Promise<{ doc: PMNode; items: ScriptItem[] }>
+  /** Add clips to the footage bin and put footage blocks in the script and on the timeline. False if the script changed since `doc`. */
+  placeLinks(doc: PMNode, clips: (have: Clip[]) => Clip[], places: Placement[]): boolean
 }
 
 export interface AppState {

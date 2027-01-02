@@ -1,4 +1,4 @@
-import { clipEnd, scriptDur, type TimelineData, type TLClip, type TLRef, type TLScript } from './types'
+import { clipEnd, isStill, scriptDur, type TimelineData, type TLClip, type TLRef, type TLScript } from './types'
 
 const uid = () => crypto.randomUUID()
 type Item = { id: string; start: number; len: number }
@@ -92,7 +92,13 @@ export function splitAt(d: TimelineData, t: number, ids?: Set<string>): Timeline
     return [{ ...s, dur: t - s.start }, { ...s, id: uid(), start: t, dur: s.start + s.dur - t }]
   }
   const script = d.script.flatMap((s) => cutDur(s).map((p) => (p.id === s.id ? p : { ...p, off: (s.off ?? 0) + (t - s.start) })))
-  return { ...d, video, script, refs: d.refs.flatMap(cutDur) }
+  return { ...d, video: stillsFromZero(d, video), script, refs: d.refs.flatMap(cutDur) }
+}
+
+/** A still image has no moments to cut to, so its part always counts from 0. */
+function stillsFromZero(d: TimelineData, video: TLClip[]): TLClip[] {
+  const stills = new Set(d.clips.filter(isStill).map((c) => c.id))
+  return video.map((v) => (v.in && stills.has(v.clipId) ? { ...v, in: 0, out: vLen(v) } : v))
 }
 
 /** Delete items; with ripple, later items on the same track slide left to fill the hole. */
@@ -135,7 +141,7 @@ export function rippleTrim(d: TimelineData, t: number, side: 'start' | 'end'): {
     if (x.id === c.id) return side === 'start' ? { ...x, in: x.in + removed } : { ...x, out: x.out - removed }
     return x.start > c.start ? { ...x, start: x.start - removed } : x
   })
-  return { data: { ...d, video }, playhead: side === 'start' ? c.start : t }
+  return { data: { ...d, video: stillsFromZero(d, video) }, playhead: side === 'start' ? c.start : t }
 }
 
 /** Every cut point on the timeline, sorted. */

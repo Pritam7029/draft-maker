@@ -6,6 +6,7 @@ import Highlight from '@tiptap/extension-highlight'
 import { CommentMark } from './lib/commentMark'
 import { createCueSync, footageBlocks, type CueSync } from './lib/cueSync'
 import { Footage } from './lib/footageNode'
+import { scanLinks } from './lib/links'
 import { store } from './lib/store'
 import type { Comment, Script } from './lib/types'
 import { useApp } from './state/AppContext'
@@ -221,6 +222,8 @@ export function ScriptEditor({ script, onSaved }: { script: Script; onSaved: (s:
       getText: () => editor.getText(),
       flush,
       getHtml: () => editor.getHTML(),
+      scanLinks: async () => { await flush(); return { doc: editor.state.doc, items: scanLinks(editor.state.doc) } },
+      placeLinks: (doc, clips, places) => !!sync.current?.place(doc, clips, places),
       addComment: async (quote, body, author) => {
         const r = findQuote(editor.state.doc, quote)
         if (!r) return false
