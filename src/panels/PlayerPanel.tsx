@@ -13,7 +13,12 @@ import { clipEnd, fmtTime, isStill, totalDuration, type TimelineData, type TLCli
 let mounted = 0
 export const isPlayerMounted = () => mounted > 0
 
-const activeAt = (video: TLClip[], t: number) => video.find((c) => t >= c.start - 1e-4 && t < clipEnd(c) - 1e-4)
+/** Clip under the playhead. Clip edges aren't always on a whole frame, so a playhead parked on the nearest frame
+ *  counts as inside a clip that starts up to half a frame later. */
+const activeAt = (video: TLClip[], t: number, fps = 30) => {
+  const e = 0.5 / (fps || 30)
+  return video.find((c) => t >= c.start - e && t < clipEnd(c) - e)
+}
 
 const stillAt = (d: TimelineData, a: TLClip | undefined) => !!a && isStill(d.clips.find((c) => c.id === a.clipId))
 
@@ -34,7 +39,7 @@ export function PlayerPanel() {
 
   useUploads(data.clips)
   const byId = new Map(data.clips.map((c) => [c.id, c]))
-  const act = activeAt(data.video, playhead)
+  const act = activeAt(data.video, playhead, data.fps)
   const px = useProxies()
   const still = act && isStill(byId.get(act.clipId)) ? byId.get(act.clipId)! : null
   const src = act && !still ? clipUrl(byId.get(act.clipId)) : null
@@ -61,7 +66,7 @@ export function PlayerPanel() {
     el.muted = !!data.vMuted
     el.volume = voiced ? 0.15 : 1 // footage sound drops under the narration
     if (!act || !src) { if (!el.paused) el.pause(); return }
-    const want = act.in + (playhead - act.start)
+    const want = Math.max(act.in, act.in + (playhead - act.start))
     if (loadedSrc.current !== src) {
       loadedSrc.current = src
       el.src = src
@@ -84,7 +89,7 @@ export function PlayerPanel() {
     const tick = (now: number) => {
       const dt = (now - last) / 1000; last = now
       const st = tl.get(), el = v.current
-      const a = activeAt(st.data.video, st.playhead)
+      const a = activeAt(st.data.video, st.playhead, st.data.fps)
       let t: number
       if (st.rate < 0) {
         t = st.playhead + dt * st.rate // reverse shuttle: wall clock, video seeks
