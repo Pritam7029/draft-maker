@@ -1,3 +1,4 @@
+import { inTurns, layOut, playOrder } from './turns'
 import { clipEnd, isStill, scriptDur, type TimelineData, type TLClip, type TLRef, type TLScript } from './types'
 
 const uid = () => crypto.randomUUID()
@@ -18,7 +19,7 @@ function place<T extends { id: string; start: number }>(items: T[], item: T, len
   const end = start + len(placed)
   let push = 0
   const out = others.map((o) => {
-    if (o.start < start) return o
+    if (o.start < start - 1e-6) return o
     const shift = Math.max(push, end - o.start)
     if (shift <= 1e-6) return o
     push = shift
@@ -33,12 +34,12 @@ const sLen = (s: TLScript) => s.dur
 export const trackEnd = (items: Item[]) => Math.max(0, ...items.map((i) => i.start + i.len))
 
 export function insertClip(d: TimelineData, clipId: string, inT: number, outT: number, start?: number): TimelineData {
-  const s = start ?? Math.max(0, ...d.video.map(clipEnd))
+  const s = start ?? Math.max(0, ...d.video.map(clipEnd), ...(inTurns(d) ? d.script.map((x) => x.start + x.dur) : []))
   return { ...d, video: place(d.video, { id: uid(), clipId, in: inT, out: outT, start: s }, vLen) }
 }
 
 export function insertScript(d: TimelineData, text: string, start?: number): TimelineData {
-  const s = start ?? Math.max(0, ...d.script.map((x) => x.start + x.dur))
+  const s = start ?? Math.max(0, ...d.script.map((x) => x.start + x.dur), ...(inTurns(d) ? d.video.map(clipEnd) : []))
   return { ...d, script: place(d.script, { id: uid(), text: text.trim(), start: s, dur: scriptDur(text) }, sLen) }
 }
 
@@ -50,13 +51,10 @@ export function insertRef(d: TimelineData, r: Omit<TLRef, 'id' | 'start'>, start
   return { ...d, refs: place(d.refs, { ...r, id: uid(), start }, (x) => x.dur) }
 }
 
-/** Remove gaps on both tracks. */
+/** Remove gaps. Clips and narration keep taking turns. */
 export function closeGaps(d: TimelineData): TimelineData {
+  const { video, script } = layOut(d, playOrder(d))
   let t = 0
-  const video = [...d.video].sort((a, b) => a.start - b.start).map((c) => { const n = { ...c, start: t }; t += vLen(c); return n })
-  t = 0
-  const script = [...d.script].sort((a, b) => a.start - b.start).map((s) => { const n = { ...s, start: t }; t += s.dur; return n })
-  t = 0
   const refs = [...d.refs].sort((a, b) => a.start - b.start).map((s) => { const n = { ...s, start: t }; t += s.dur; return n })
   return { ...d, video, script, refs }
 }

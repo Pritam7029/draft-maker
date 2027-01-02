@@ -2,6 +2,8 @@ import type { Editor } from '@tiptap/react'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
+import { arrange, narrationLines } from '../narration/lines'
+import { inTurns, keepTurns, slackOf } from '../timeline/turns'
 import { applyCues, longestInOrder, orderPassages, removeItems, type Cue } from '../timeline/ops'
 import { tl } from '../timeline/store'
 import type { Clip, TimelineData, TLClip } from '../timeline/types'
@@ -95,7 +97,14 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
       else if (clip && r && r.in < max - 0.05) cues.push({ id: b.id!, clipId: clip.id, in: r.in, out: Math.min(r.out, max) })
     }
     const gone = new Set(opts.remove ? [...known].filter((id) => !here.has(id)) : [])
-    tl.update((d) => applyCues(d, cues, gone, opts.reorder))
+    tl.update((d) => {
+      const n = applyCues(d, cues, gone, opts.reorder)
+      if (n === d || !inTurns(d)) return n
+      // New or reordered blocks: the script says which lines they go between
+      const had = new Set(d.video.map((v) => v.id))
+      if (opts.reorder || n.video.some((v) => !had.has(v.id))) return arrange(n, narrationLines(editor.getHTML()), slackOf(d))
+      return keepTurns(d, n, [], true)
+    })
   }
 
   /** Timeline → script. */
@@ -304,7 +313,7 @@ export function createCueSync(editor: Editor, scriptId: string, onUnlinked: (n: 
       else editor.chain().focus().setTextSelection(pos + 1).run()
     },
     addUnlinked() { ignored.clear(); guarded(() => { toScript(false); finish() }) },
-    removeUnlinked() { const ids = ignored; tl.update((d: TimelineData) => removeItems(d, ids, true)) },
+    removeUnlinked() { const ids = ignored; tl.update((d: TimelineData) => keepTurns(d, removeItems(d, ids, true), [], true)) },
     destroy() {
       if (timer !== undefined) push()
       unsub(); editor.off('update', onEdit); editor.off('focus', onFocus)

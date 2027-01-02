@@ -6,6 +6,8 @@ import {
   removeItems, rippleTrim, snap, splitAt, insertRef, moveRef, type ClipBoard,
 } from '../timeline/ops'
 import { download, toFcpXml, toSrt } from '../timeline/export'
+import { keepTurns } from '../timeline/turns'
+import { layLines, narrationLines } from '../narration/lines'
 import { clipUrl, driveClipLink } from '../timeline/drive'
 import { BuildFromScript } from '../BuildFromScript'
 import { NarrationMenu } from '../narration/NarrationMenu'
@@ -16,7 +18,7 @@ import { DND_CLIP, clipEnd, fmtTime, isStill, totalDuration, type ClipDrag, type
 
 type Kind = 'v' | 's' | 'r'
 type Item = TLClip | TLScript | TLRef
-type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item> }
+type Drag = { mode: 'move' | 'l' | 'r'; kind: Kind; id: string; x0: number; orig: Map<string, Item>; before: TimelineData }
 const listKey = (k: 'v' | 's' | 'r') => (k === 'v' ? 'video' : k === 's' ? 'script' : 'refs') as 'video' | 'script' | 'refs'
 type Menu = { x: number; y: number; t: number; clipId?: string } | null
 const HEAD = 76 // px of track header
@@ -147,7 +149,7 @@ export function TimelinePanel() {
           const r = out.refs.find((x) => x.id === id)
           if (r) out = moveRef(out, r)
         }
-        return out
+        return keepTurns(drag.before, out, drag.mode === 'move' ? ids : [])
       })
       tl.endGesture()
       setDrag(null)
@@ -187,7 +189,7 @@ export function TimelinePanel() {
     const orig = new Map<string, Item>()
     for (const x of [...data.video, ...data.script, ...data.refs]) if (ids.has(x.id)) orig.set(x.id, x)
     if (!orig.has(item.id)) return
-    setDrag({ mode, kind, id: item.id, x0: e.clientX, orig })
+    setDrag({ mode, kind, id: item.id, x0: e.clientX, orig, before: data })
   }
   const scrubFrom = (e: React.PointerEvent, el: HTMLElement) => {
     if (e.button !== 0) return
@@ -244,14 +246,14 @@ export function TimelinePanel() {
       const target = ids.size ? ids : new Set([...(data.vLocked ? [] : data.video), ...(data.sLocked ? [] : data.script), ...(data.rLocked ? [] : data.refs)].map((x) => x.id))
       tl.update((d) => splitAt(d, playhead, target))
     },
-    del: (ripple: boolean) => { const ids = editable(sel); if (ids.size) { tl.update((d) => removeItems(d, ids, ripple)); setSel(new Set()) } },
+    del: (ripple: boolean) => { const ids = editable(sel); if (ids.size) { tl.update((d) => keepTurns(d, removeItems(d, ids, ripple), [], ripple)); setSel(new Set()) } },
     copy: () => { const cb = copyItems(data, sel); if (cb) { clipboard = cb; bump((n) => n + 1) } },
     cut: () => { cmd.copy(); cmd.del(true) },
     paste: () => {
       if (!clipboard) return
       const cb = { video: data.vLocked ? [] : clipboard.video, script: data.sLocked ? [] : clipboard.script, refs: data.rLocked ? [] : clipboard.refs ?? [] }
       let ids: string[] = []
-      tl.update((d) => { const r = pasteAt(d, cb, playhead); ids = r.ids; return r.data })
+      tl.update((d) => { const r = pasteAt(d, cb, playhead); ids = r.ids; return keepTurns(d, r.data) })
       setSel(new Set(ids))
     },
     duplicate: () => {
@@ -260,14 +262,14 @@ export function TimelinePanel() {
       const items = [...data.video, ...data.script, ...data.refs].filter((x) => sel.has(x.id))
       const end = Math.max(...items.map((x) => x.start + ('dur' in x ? x.dur : x.out - x.in)))
       let ids: string[] = []
-      tl.update((d) => { const r = pasteAt(d, cb, end); ids = r.ids; return r.data })
+      tl.update((d) => { const r = pasteAt(d, cb, end); ids = r.ids; return keepTurns(d, r.data) })
       setSel(new Set(ids))
     },
     selectAll: () => setSel(new Set([...data.video, ...data.script, ...data.refs].map((x) => x.id))),
     trim: (side: 'start' | 'end') => {
       if (data.vLocked) return
       let ph = playhead
-      tl.update((d) => { const r = rippleTrim(d, playhead, side); ph = r.playhead; return r.data })
+      tl.update((d) => { const r = rippleTrim(d, playhead, side); ph = r.playhead; return r.data === d ? d : keepTurns(d, r.data, [], true) })
       tl.setPlayhead(ph)
     },
     jump: (dir: 1 | -1) => {
@@ -288,11 +290,10 @@ export function TimelinePanel() {
     if (t) tl.update((d) => insertScript(d, t))
   }
   const addAllParagraphs = () => {
-    const text = scriptApi.current?.getText() ?? ''
-    const paras = text.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean)
-    if (!paras.length) return
-    if (data.script.length && !confirm('Replace the script track with every paragraph of the script?')) return
-    tl.update((d) => paras.reduce<TimelineData>((acc, p) => insertScript(acc, p), { ...d, script: [] }))
+    const lines = narrationLines(scriptApi.current?.getHtml() ?? '')
+    if (!lines.length || data.vLocked || data.sLocked) return
+    if (data.script.length && !confirm('Lay out the narration lines again from the script? Clips move so they take turns with the narration.')) return
+    tl.update((d) => layLines(d, lines, () => undefined, true))
   }
 
   const onKey = (e: React.KeyboardEvent) => {
@@ -403,7 +404,7 @@ export function TimelinePanel() {
         <div className="grp">
           {B('+ Selected text', 'Add the text selected in the script', addSelection)}
           <BuildFromScript key={current.id} scriptId={current.id} />
-          {B('Script → track', 'Fill the script track with every paragraph', addAllParagraphs)}
+          {B('Script → track', 'Put the narration lines on the Script track, taking turns with the clips', addAllParagraphs)}
         </div>
         <NarrationMenu key={current.id} data={data} getHtml={() => scriptApi.current?.getHtml() ?? current.html} />
         <span className="spacer" />
@@ -456,11 +457,11 @@ export function TimelinePanel() {
                   const r: Ref & { in: number; out: number } = JSON.parse(refRaw)
                   // YouTube can't play inside the timeline: put it on the Refs track instead
                   if (r.source === 'youtube') tl.update((d) => insertRef(d, { refId: r.id, title: r.title, tags: r.tags, dur: Math.max(1, Math.min(60, r.out - r.in)) }, t))
-                  else tl.update((d) => { const x = ensureRefClip(d, r); return insertClip(x.data, x.clipId, r.in, r.out, t) })
+                  else tl.update((d) => { const x = ensureRefClip(d, r); return keepTurns(d, insertClip(x.data, x.clipId, r.in, r.out, t)) })
                   return
                 }
                 const p: ClipDrag = JSON.parse(raw)
-                tl.update((d) => insertClip(d, p.clipId, p.in, p.out, t))
+                tl.update((d) => keepTurns(d, insertClip(d, p.clipId, p.in, p.out, t)))
               }}>
               {data.video.map((v) => item('v', v))}
               {data.video.length === 0 && <span className="tl-empty muted">Drag clips from Footage or References here</span>}
@@ -485,7 +486,7 @@ export function TimelinePanel() {
                 if (!text) return
                 e.preventDefault(); e.stopPropagation()
                 const t = snapOn ? snap(timeAt(e, e.currentTarget), edgesOf(data, undefined, playhead), 10 / pps) : timeAt(e, e.currentTarget)
-                tl.update((d) => insertScript(d, text, t))
+                tl.update((d) => keepTurns(d, insertScript(d, text, t)))
               }}>
               {data.script.map((s) => item('s', s))}
               {data.script.length === 0 && <span className="tl-empty muted">Select script text and drag it here · double-click a block to edit its text</span>}
