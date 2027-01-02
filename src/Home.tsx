@@ -16,11 +16,12 @@ const ago = (iso: string) => {
 }
 const snippet = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim().slice(0, 140) ?? ''
 
-/** One card per project: text of its newest version, time of its latest edit. */
+/** One card per project: text of its newest version that has any, time of its latest edit. */
 const toProjects = (all: Script[]) => all.filter((s) => !s.parent_id).map((p) => {
   const vs = all.filter((s) => rootId(s) === p.id)
-  const newest = vs.reduce((a, b) => (versionNo(b) > versionNo(a) ? b : a))
-  return { ...p, html: newest.html, updated_at: vs.map((v) => v.updated_at).sort().pop()! }
+  vs.sort((a, b) => versionNo(b) - versionNo(a))
+  const shown = vs.find((v) => snippet(v.html)) ?? p // a new blank version has nothing to show yet
+  return { ...p, html: shown.html, updated_at: vs.map((v) => v.updated_at).sort().pop()! }
 }).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 
 /** Projects homepage. A project = one script plus its footage and timeline. */

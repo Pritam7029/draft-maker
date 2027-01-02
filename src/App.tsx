@@ -64,6 +64,8 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
     load().catch((e) => setErr(e.message))
   }, [projectId])
 
+  const renaming = useRef<Promise<void>>(Promise.resolve()) // so a reload of the tabs never shows the old name
+
   /** Save pending script and timeline edits of the open version, then open another one. */
   const switchTo = async (target: () => Promise<Script | null>) => {
     setErr('')
@@ -71,6 +73,7 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
     try {
       if (scriptApi.current && !(await scriptApi.current.flush())) throw new Error('Your latest script changes are not saved yet. Sort that out first, then try again.')
       await tl.flush()
+      await renaming.current
       const s = await target()
       if (!s) throw new Error('That version no longer exists.')
       setCurrent(s)
@@ -78,6 +81,19 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
       setVersions(await store.listVersions(rootId(s)))
     } catch (e: any) { setErr(e.message ?? String(e)) }
     finally { setSwitching(false) }
+  }
+
+  const renameVersion = async (id: string, name: string) => {
+    const version_name = name.trim() || null
+    const show = (v: string | null | undefined) => {
+      setVersions((vs) => vs.map((x) => (x.id === id ? { ...x, version_name: v } : x)))
+      setCurrent((c) => (c?.id === id ? { ...c, version_name: v } : c))
+    }
+    const before = versions.find((v) => v.id === id)?.version_name
+    setErr('')
+    show(version_name)
+    renaming.current = store.renameVersion(id, version_name).catch((e: any) => { show(before); setErr(e.message ?? String(e)) })
+    await renaming.current
   }
 
   const onScriptSaved = (s: Script) => setCurrent((c) => (c && c.id === s.id ? { ...c, ...s } : c))
@@ -93,6 +109,8 @@ function Workspace({ projectId, signOut }: { projectId: string; signOut?: () => 
     current, setCurrent, versions, onScriptSaved, scriptApi,
     openVersion: (id) => switchTo(() => store.getScript(id)),
     saveAsVersion: async () => { if (current) await switchTo(() => store.saveAsVersion(current.id)) },
+    newBlankVersion: async () => { if (current) await switchTo(() => store.newBlankVersion(current.id)) },
+    renameVersion,
     openUpload: () => openProject(null),
   }), [current, versions])
 

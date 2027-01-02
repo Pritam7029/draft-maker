@@ -29,6 +29,10 @@ export interface AppState {
   openVersion(id: string): Promise<void>
   /** Copy the open version (script, comments, timeline) into a new one and open it. */
   saveAsVersion(): Promise<void>
+  /** Add an empty version to this project and open it. */
+  newBlankVersion(): Promise<void>
+  /** Rename a version's tab. An empty name goes back to "Version N". */
+  renameVersion(id: string, name: string): Promise<void>
   onScriptSaved(s: Script): void
   openUpload(): void
   scriptApi: { current: ScriptApi | null }

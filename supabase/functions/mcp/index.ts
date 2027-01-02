@@ -11,7 +11,7 @@ const AUTHOR = 'Claude'
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 
 type Reply = { id: string; body: string; author?: string; created_at: string }
-type Script = { id: string; title: string; html: string; status: string; parent_id: string | null; version_no: number; updated_at: string }
+type Script = { id: string; title: string; html: string; status: string; parent_id: string | null; version_no: number; version_name: string | null; updated_at: string }
 type Comment = { id: string; script_id: string; quote: string; body: string; author: string | null; resolved: boolean; replies: Reply[]; created_at: string }
 
 const now = () => new Date().toISOString()
@@ -111,7 +111,7 @@ const handler = createMcpHandler(() => {
       return {
         title: versions[0].title, status: versions[0].status,
         versions: versions.map((s) => ({
-          id: s.id, script_version: s.version_no, words: words(s.html),
+          id: s.id, script_version: s.version_no, name: s.version_name ?? undefined, words: words(s.html),
           open_comments: open.filter((c) => c.script_id === s.id).length, updated_at: s.updated_at, link: link(s.id),
         })),
       }
@@ -128,7 +128,7 @@ const handler = createMcpHandler(() => {
     const attached = anchoredIds(s.html)
     const comments = (await getComments(project_id)).filter((c) => include_resolved_comments || !c.resolved)
     const info = {
-      id: s.id, title: s.title, script_version: s.version_no, status: s.status, version: s.updated_at, words: words(s.html), link: link(s.id),
+      id: s.id, title: s.title, script_version: s.version_no, version_name: s.version_name ?? undefined, status: s.status, version: s.updated_at, words: words(s.html), link: link(s.id),
       comments: comments.map((c) => ({
         id: c.id, quote: c.quote, author: c.author ?? 'User', body: c.body, resolved: c.resolved, attached: attached.has(c.id),
         replies: c.replies.map((r) => ({ author: r.author ?? 'User', body: r.body })),

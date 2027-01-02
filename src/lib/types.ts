@@ -10,6 +10,8 @@ export interface Script {
   /** Versions: version 1 is the project itself; later versions are their own rows pointing at it. */
   parent_id?: string | null
   version_no?: number
+  /** Name on the version's tab. Missing = "Version <version_no>". */
+  version_name?: string | null
   created_at: string
   updated_at: string
 }
