@@ -49,7 +49,7 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
   const [edits, setEdits] = useState<Record<string, Edit>>({})
   const [onlyFix, setOnlyFix] = useState(false)
   const [speech, setSpeech] = useState(true) // also put the narration lines on the Script track
-  const data = useTimelineData(), withLines = speech && !data.sLocked
+  const data = useTimelineData(), locked = data.sLocked || data.vLocked, withLines = speech && !locked
   const extra = useMemo(() => strays(data, narrationLines(scriptApi.current?.getHtml() ?? '')), [data.script, scan])
   const [err, setErr] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -188,7 +188,7 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
         </div>
         <div className="bs-foot">
           <span className="small">{loading ? 'Opening links…' : `${count(vids, 'clip')} and ${count(pics, 'image')}, ${fmtTime(sum)} in total`}</span>
-          <label className="small" title="Each line starts with the footage it belongs to"><input type="checkbox" checked={withLines} disabled={data.sLocked} onChange={(e) => setSpeech(e.target.checked)} /> {data.sLocked ? 'Unlock the Script track to add narration lines' : `Add narration lines${withLines && extra ? ` (replaces ${count(extra, 'block')} on the Script track)` : ''}`}</label>
+          <label className="small" title="Clips and narration take turns, in the order of the script"><input type="checkbox" checked={withLines} disabled={locked} onChange={(e) => setSpeech(e.target.checked)} /> {locked ? 'Unlock the A-roll and Script tracks to add narration lines' : `Add narration lines${withLines && extra ? ` (replaces ${count(extra, 'block')} on the Script track)` : ''}`}</label>
           {err && <span className="err small" role="alert">{err}</span>}
           <span className="spacer" />
           <button onClick={() => onClose()}>Cancel</button>

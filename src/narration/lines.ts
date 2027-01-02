@@ -1,27 +1,25 @@
 import { scriptBlocks } from '../lib/cues'
-import { longestInOrder } from '../timeline/ops'
+import { inTurns, layOut, slackOf, type Slack } from '../timeline/turns'
 import { scriptDur, type TimelineData, type TLScript } from '../timeline/types'
 
 export const cleanText = (t: string) => t.replace(/\s+/g, ' ').trim()
 
-/** A line to read aloud, and the footage block it belongs with (null = just follows the line before). */
-export interface Line { text: string; cueId: string | null }
+/** A line to read aloud, and the footage block it comes after in the script (null = before any footage). */
+export interface Line { text: string; after: string | null }
 
 /**
- * The script's narration lines, without headings, notes to the editor and footage blocks. A run of lines goes with the
- * footage written under it; if the script opens with footage, with the footage written above it.
+ * The script's narration lines: no headings, notes to the editor or footage blocks, and not what people
+ * say in a clip when that is written out under it.
  */
 export function narrationLines(html: string): Line[] {
-  const blocks = scriptBlocks(html).filter((b) => b.type === 'footage' || (!b.heading && !b.note))
-  const above = blocks[0]?.type === 'footage'
   const out: Line[] = []
-  let first = true, cue: string | null = null
-  blocks.forEach((b, i) => {
-    if (b.type === 'footage') { cue = b.cueId; first = true; return }
-    const next = blocks.slice(i).find((x) => x.type === 'footage')
-    out.push({ text: cleanText(b.text), cueId: !first ? null : above ? cue : next?.type === 'footage' ? next.cueId : null })
-    first = false
-  })
+  let after: string | null = null, clip = false // clip = still in the text that belongs to the footage above
+  for (const b of scriptBlocks(html)) {
+    if (b.type === 'footage') { after = b.cueId; clip = true; continue }
+    if (b.note || (clip && b.quote)) continue
+    clip = false
+    if (!b.heading) out.push({ text: cleanText(b.text), after })
+  }
   return out
 }
 
@@ -45,40 +43,36 @@ export const strays = (d: TimelineData, lines: Line[]) => {
   return groups(d).filter((g) => !have.has(g.text)).length
 }
 
+/** Put clips and the lines on the Script track in the order of the script, taking turns. */
+export function arrange(d: TimelineData, lines: Line[], slack?: Slack): TimelineData {
+  const used = new Set<number>(), onTl = new Set(d.video.map((v) => v.id))
+  const at: (string | null)[] = []
+  for (const l of lines) at.push(l.after && onTl.has(l.after) ? l.after : l.after ? at[at.length - 1] ?? null : null)
+  let last = { n: -1, after: null as string | null }
+  const placed = groups(d).map((g) => {
+    const i = lines.findIndex((l, k) => !used.has(k) && l.text === g.text)
+    if (i >= 0) { used.add(i); last = { n: i, after: at[i] } } else last = { ...last, n: last.n + 0.001 } // not in the script: stays with the line before it
+    return { ...last, ids: g.items.map((s) => s.id) }
+  }).sort((a, b) => a.n - b.n)
+  const under = (id: string | null) => placed.filter((p) => p.after === id).flatMap((p) => p.ids)
+  const clips = [...d.video].sort((a, b) => a.start - b.start)
+  return layOut(d, [...under(null), ...clips.flatMap((v) => [v.id, ...under(v.id)])], slack)
+}
+
 /**
- * Make the Script track say what the script says, in the same order. Lines already on the track stay
- * where they are; a new or edited line takes the place of the one it replaced, or starts with its footage.
- * `fresh` lines every line up with its footage again, wherever it was before.
+ * Make the Script track say what the script says, taking turns with the clips. Pauses that were left on
+ * purpose stay; `fresh` lays everything out again without them.
  */
 export function layLines(d: TimelineData, lines: Line[], durOf: (text: string) => number | undefined, fresh = false): TimelineData {
-  if (!fresh && trackMatches(d, lines)) return d
-  const old = groups(d), used = new Set<number>()
-  const match = lines.map((l) => { const i = old.findIndex((g, k) => !used.has(k) && g.text === l.text); if (i >= 0) used.add(i); return i })
-  const key = (i: number) => String(i)
-  const kept = match.filter((i) => i >= 0)
-  const stay = fresh ? new Set<string>() : longestInOrder([...kept].sort((a, b) => a - b).map(key), kept.map(key))
-  const replaced = fresh ? [] : old.filter((_, i) => !used.has(i))
-  const startOf = new Map(d.video.map((v) => [v.id, v.start]))
-  const script: TLScript[] = []
-  let end = 0
-  lines.forEach((l, n) => {
-    const g = match[n] >= 0 ? old[match[n]] : null
-    let start = l.cueId ? startOf.get(l.cueId) ?? 0 : 0
-    if (g && stay.has(key(match[n]))) start = g.items[0].start
-    else {
-      const later = match.slice(n + 1).find((i) => i >= 0 && stay.has(key(i)))
-      const limit = later === undefined ? Infinity : old[later].items[0].start
-      const i = replaced.findIndex((r) => r.items[0].start >= end - 0.01 && r.items[0].start < limit)
-      if (i >= 0) start = replaced.splice(i, 1)[0].items[0].start
-    }
-    start = Math.max(start, end)
-    const items = g ? g.items : [{ id: crypto.randomUUID(), text: l.text, start, dur: durOf(l.text) ?? scriptDur(l.text) }]
-    const shift = start - items[0].start
-    for (const s of items) {
-      const at = Math.max(s.start + shift, end)
-      script.push({ ...s, start: at })
-      end = at + s.dur
-    }
+  const taking = inTurns(d)
+  if (!fresh && trackMatches(d, lines) && (taking || !d.video.length)) return d
+  const old = groups(d)
+  const script = lines.flatMap((l): TLScript[] => {
+    const i = old.findIndex((g) => g.text === l.text)
+    return i >= 0 ? old.splice(i, 1)[0].items : [{ id: crypto.randomUUID(), text: l.text, start: 0, dur: durOf(l.text) ?? scriptDur(l.text) }]
   })
-  return { ...d, script }
+  // Line starts are only used to keep the order until everything is laid out
+  let t = 0
+  const queued = script.map((s) => { const n = { ...s, start: t }; t += s.dur; return n })
+  return arrange({ ...d, script: queued }, lines, !fresh && taking ? slackOf(d) : undefined)
 }

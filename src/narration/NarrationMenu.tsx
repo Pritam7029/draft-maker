@@ -66,10 +66,10 @@ export function NarrationMenu({ data, getHtml }: { data: TimelineData; getHtml: 
               </label>
               {n.job
                 ? <button onClick={cancelNarration}>Stop ({n.job.done} of {n.job.total} done)</button>
-                : <button className="primary" disabled={!data.voice || data.sLocked || !lines.length || (!missing.length && inStep)} onClick={() => narrateScript(lines)}>
+                : <button className="primary" disabled={!data.voice || data.sLocked || data.vLocked || !lines.length || (!missing.length && inStep)} onClick={() => narrateScript(lines)}>
                     {!lines.length ? 'The script has no lines yet' : missing.length ? `Narrate ${missing.length} ${missing.length === 1 ? 'line' : 'lines'} (${chars.toLocaleString()} characters)` : inStep ? 'All lines are narrated' : 'Update the timeline from the script'}
                   </button>}
-              {data.sLocked && <p className="muted small">Unlock the Script track to narrate.</p>}
+              {(data.sLocked || data.vLocked) && <p className="muted small">Unlock the A-roll and Script tracks to narrate. Clips move to make room for the voice.</p>}
               {extra > 0 && !data.sLocked && <p className="muted small">Replaces {extra} {extra === 1 ? 'block' : 'blocks'} on the Script track that {extra === 1 ? "isn't a line" : "aren't lines"} in the script. You can undo it.</p>}
               <p className="muted small">Only new or changed lines use ElevenLabs credits. Blocks are resized to match the voice.</p>
             </>

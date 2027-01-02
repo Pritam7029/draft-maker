@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { layOut, playOrder, slackOf } from '../timeline/turns'
 import { tl } from '../timeline/store'
 import type { TimelineData, TLScript } from '../timeline/types'
 import { cleanText as clean, layLines, type Line } from './lines'
@@ -88,22 +89,19 @@ async function lookup(d: TimelineData, lines: { text: string }[]) {
   }
 }
 
-/** Set narrated blocks to their real length. A block keeps its start unless the line before now runs into it. */
+/** Set narrated blocks to their real length. What comes after moves along, so clips and lines still take turns. */
 export function fitBlocks(d: TimelineData, texts: Set<string>): TimelineData {
   const cut = new Set(d.script.filter((s) => s.off).map((s) => clean(s.text))) // razor-cut lines keep their lengths
-  let end = 0
-  const script = [...d.script].sort((a, b) => a.start - b.start).map((s) => {
+  const script = d.script.map((s) => {
     const a = texts.has(clean(s.text)) && !cut.has(clean(s.text)) ? audioOf(d, s) : null
-    const n = { ...s, start: Math.max(s.start, end), dur: a ? a.dur : s.dur }
-    end = n.start + n.dur
-    return n
+    return a ? { ...s, dur: a.dur } : s
   })
-  return { ...d, script }
+  return layOut({ ...d, script }, playOrder(d), slackOf(d))
 }
 
 /** Put the script's narration lines on the Script track, then generate the missing audio. */
 export async function narrateScript(lines: Line[]) {
-  if (state.job || tl.get().data.sLocked) return
+  if (state.job || tl.get().data.sLocked || tl.get().data.vLocked) return
   tl.update((d) => layLines(d, lines, (t) => (d.voice ? state.audio[cacheKey(d, t)]?.dur : undefined)))
   await narrateAll()
 }
@@ -141,7 +139,7 @@ export async function narrateAll() {
   if (stop) fail(stop)
   // The person may have moved on to another project or voice while this ran
   const now = tl.get()
-  if (made.size && now.scriptId === scriptId && now.data.voice?.id === voice && now.data.voice.model === model && !now.data.sLocked) tl.update((x) => fitBlocks(x, made))
+  if (made.size && now.scriptId === scriptId && now.data.voice?.id === voice && now.data.voice.model === model && !now.data.sLocked && !now.data.vLocked) tl.update((x) => fitBlocks(x, made))
 }
 
 /** Keep the audio map filled in for the open timeline. */

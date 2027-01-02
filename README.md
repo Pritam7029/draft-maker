@@ -44,12 +44,12 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - Setup: run `supabase/migrations/20261211_*.sql`, deploy the `backup` function.
 
 ## Narration (ElevenLabs)
-- Timeline → **Narration**: pick a voice and narrate the script. Its lines go onto the Script track (headings and footage blocks are not read aloud), each starting with the footage block next to it. It plays with the timeline, and footage sound drops under it. **M** on the Script track mutes it.
+- Timeline → **Narration**: pick a voice and narrate the script. Its lines go onto the Script track (headings and footage blocks are not read aloud), taking turns with the clips in script order. What people say in a clip, written out under it (`Detective: “…”`), is skipped. It plays with the timeline, and footage sound drops under it. **M** on the Script track mutes it.
 - Edge function `supabase/functions/narrate` holds the ElevenLabs key and caches audio in the private `narration` bucket, so the same line, voice and model is only paid for once.
 - Setup: run `supabase/migrations/20261227_narration.sql`, deploy `narrate` with JWT verification off (it checks a passcode itself), and add the secrets `ELEVENLABS_API_KEY` and `NARRATION_PASSCODE` (12+ characters) under Edge Functions → Secrets.
 
 ## Build timeline from script
-- Timeline → **Build from script** finds the links in the script with their times (`Clip @ 23.31 — 23.40` is minutes.seconds), shows a list to check, then puts footage blocks in the script and clips on the timeline in script order. It also puts the narration lines on the Script track, each starting with its footage. Undo with ↶ above the script. Code: `src/lib/links.ts`, `src/BuildFromScript.tsx`.
+- Timeline → **Build from script** finds the links in the script with their times (`Clip @ 23.31 — 23.40` is minutes.seconds), shows a list to check, then puts footage blocks in the script and clips on the timeline in script order. It also puts the narration lines on the Script track, taking turns with the clips: a line never plays under a video clip, while still images stay on screen (`src/timeline/turns.ts`). Later edits keep this. Undo with ↶ above the script. Code: `src/lib/links.ts`, `src/BuildFromScript.tsx`.
 - Still images are clips whose `mime` starts with `image/`. They last 5 s by default and stretch freely.
 - Edge function `supabase/functions/grab-image` copies linked pictures into the public `references` bucket (`script-images/`). It only opens links that are in the saved script. Deploy it with JWT verification off.
 
