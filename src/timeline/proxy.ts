@@ -23,6 +23,10 @@ const set = (key: string, s: ProxyState | null) => {
   store = { ...store, byKey }; emit()
 }
 export const useProxies = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => store)
+export const getProxyState = () => store
+/** Formats browsers can't open at all (so no preview and no 360p copy), e.g. DVD .VOB files (MPEG-2). */
+export const unplayable = (c?: { name?: string; mime?: string }) =>
+  !!c && (/\.(vob|mpg|mpeg|m2v|m2p|avi|wmv|flv)$/i.test(c.name ?? '') || /mp2p|mpeg2|x-msvideo|x-ms-wmv|x-flv/i.test(c.mime ?? ''))
 export const proxyKey = (c: Clip) =>
   isStill(c) ? null : c.origin === 'drive' ? c.driveId || null : c.origin === 'local' || c.origin === 'url' ? `${c.origin}-${c.id}` : null
 
@@ -81,6 +85,7 @@ let cancelCurrent: (() => Promise<void>) | null = null
 export function requestProxy(c: Clip, src: () => string | null, front = false) {
   const k = proxyKey(c)
   if (!k || !store.supported || urls.has(k) || store.byKey[k]?.status === 'working') return
+  if (unplayable(c)) { if (store.byKey[k]?.status !== 'error') set(k, { status: 'error', progress: 0, error: 'This format (e.g. DVD .VOB / MPEG-2) can’t be opened in a browser. Convert it to MP4 first.' }); return }
   const i = queue.findIndex((q) => q.key === k)
   if (i >= 0) { if (!front) return; queue.splice(i, 1) }
   front ? queue.unshift({ key: k, src }) : queue.push({ key: k, src })
@@ -101,6 +106,9 @@ async function pump() {
   try { await convert(job.key, job.src) } finally { running = false; pump() }
 }
 
+let watchdog: ReturnType<typeof setInterval> | undefined
+let stalledOut = false
+
 async function convert(key: string, src: () => string | null) {
   const url = src()
   if (!url) { set(key, { status: 'error', progress: 0, error: 'Not playable yet (API key / sign-in)' }); return }
@@ -117,15 +125,16 @@ async function convert(key: string, src: () => string | null) {
       format: new mb.Mp4OutputFormat({ fastStart: false }),
       target: new mb.StreamTarget(writable as unknown as WritableStream<any>, { chunked: true }),
     })
-    const conv = await mb.Conversion.init({
-      input, output,
-      video: { height: 360, codec: 'avc', bitrate: 700_000 },
-      audio: { bitrate: 96_000 },
-    })
+    const conv = await Promise.race([
+      mb.Conversion.init({ input, output, video: { height: 360, codec: 'avc', bitrate: 700_000 }, audio: { bitrate: 96_000 } }),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Timed out reading the file from Drive')), 90_000)),
+    ])
     if (!conv.isValid) throw new Error('This file can’t be converted in the browser')
     cancelCurrent = () => conv.cancel()
-    let last = 0
-    conv.onProgress = (p) => { if (p - last > 0.01 || p === 1) { last = p; set(key, { status: 'working', progress: p }) } }
+    let last = 0, lastAt = Date.now()
+    conv.onProgress = (p) => { lastAt = Date.now(); if (p - last > 0.01 || p === 1) { last = p; set(key, { status: 'working', progress: p }) } }
+    // Watchdog: a copy that makes no progress for 2 minutes is dropped so the rest of the queue keeps moving
+    watchdog = setInterval(() => { if (Date.now() - lastAt > 120_000) { stalledOut = true; conv.cancel() } }, 10_000)
     await conv.execute()
     writable = null // closed by the target on finalize
     await d.removeEntry(fileName(key)).catch(() => {})
@@ -138,7 +147,8 @@ async function convert(key: string, src: () => string | null) {
     try { await writable?.abort() } catch { /* ignore */ }
     await d.removeEntry(tmp).catch(() => {})
     const msg = (e as Error)?.message || String(e)
-    if (/cancel/i.test(msg)) set(key, null)
+    if (stalledOut) set(key, { status: 'error', progress: 0, error: 'The 360p copy stopped making progress (slow or blocked download). Select the clip to try again.' })
+    else if (/cancel/i.test(msg)) set(key, null)
     else {
       set(key, { status: 'error', progress: 0, error: friendly(msg) })
       // Drive's quota errors are often short-lived: retry once, 90 s later, at the back of the queue
@@ -150,7 +160,7 @@ async function convert(key: string, src: () => string | null) {
         }, 90_000)
       }
     }
-  } finally { cancelCurrent = null }
+  } finally { cancelCurrent = null; clearInterval(watchdog); stalledOut = false }
 }
 
 async function copyTo(d: FileSystemDirectoryHandle, from: FileSystemFileHandle, name: string) {

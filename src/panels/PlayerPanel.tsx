@@ -3,7 +3,7 @@ import { useApp } from '../state/AppContext'
 import { tl, useTimeline } from '../timeline/store'
 import { StillImage } from '../timeline/StillImage'
 import { clipUrl, ensureServiceWorker, originalUrl } from '../timeline/drive'
-import { driveError, ensureProxies, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
+import { driveError, ensureProxies, unplayable, proxyKey, requestProxy, useProxies } from '../timeline/proxy'
 import { useUploads } from '../timeline/uploads'
 import { Spinner, useVideoLoading } from '../timeline/Loading'
 import { voiceAt } from '../narration/playback'
@@ -67,7 +67,11 @@ export function PlayerPanel() {
       el.src = src
       el.currentTime = want
     } else if (!fwd && Math.abs(el.currentTime - want) > 0.04 && !(playing && el.seeking)) el.currentTime = want
-    else if (fwd && Math.abs(el.currentTime - want) > 0.35 && !el.seeking) el.currentTime = want
+    else if (fwd && !el.seeking && !el.error) {
+      // Resync while playing. If the clip is still loading, aim a little ahead so it can catch the moving playhead.
+      const drift = Math.abs(el.currentTime - want)
+      if (el.readyState >= 2 ? drift > 0.35 : drift > 3) el.currentTime = el.readyState >= 2 ? want : want + 1.5
+    }
     if (fwd) el.playbackRate = rate
     if (fwd && el.paused) el.play().catch(() => {})
     if (!fwd && !el.paused) el.pause()
@@ -76,7 +80,7 @@ export function PlayerPanel() {
   // Clock: follow the video while a clip plays, wall clock across gaps
   useEffect(() => {
     if (!playing) return
-    let last = performance.now(), raf = 0
+    let last = performance.now(), raf = 0, stalled = 0
     const tick = (now: number) => {
       const dt = (now - last) / 1000; last = now
       const st = tl.get(), el = v.current
@@ -87,9 +91,13 @@ export function PlayerPanel() {
         if (t <= 0) { tl.setPlayhead(0); tl.setPlaying(false); return }
         tl.setPlayhead(t); raf = requestAnimationFrame(tick); return
       }
+      const videoLive = !!(a && el && loadedSrc.current && !el.error && !el.seeking && el.readyState >= 2 && !el.paused)
+      if (videoLive) stalled = 0; else stalled += dt
       if (stillAt(st.data, a)) t = st.playhead + dt * st.rate // a still image has no clock of its own
-      else if (a && el && loadedSrc.current && !el.seeking && el.readyState >= 2 && !el.paused) t = a.start + (el.currentTime - a.in)
-      else if (a && el && loadedSrc.current) t = st.playhead // waiting for the clip to load/seek
+      else if (videoLive) t = a!.start + (el!.currentTime - a!.in)
+      // A clip that can't play, or is still loading, never holds the playhead: after a short grace the wall clock
+      // keeps time so the rest of the timeline (narration, captions, the next clips) comes in on time.
+      else if (a && el && loadedSrc.current && !el.error && stalled < 0.5) t = st.playhead
       else t = st.playhead + dt * st.rate
       if (a && t >= clipEnd(a) - 0.02) t = clipEnd(a)
       if (t >= totalDuration(st.data)) { tl.setPlayhead(totalDuration(st.data)); tl.setPlaying(false); return }
@@ -108,7 +116,7 @@ export function PlayerPanel() {
     <div className="panel-body col player">
       <div className="pl-screen" onClick={() => tl.setPlaying(!playing)}>
         <video ref={v} playsInline preload="auto" style={{ visibility: act && src ? 'visible' : 'hidden' }}
-          onError={async () => { const m = src && await driveError(src); setPlayErr(m || 'This clip could not be played.') }} onLoadedData={() => setPlayErr('')} />
+          onError={async () => { const m = src && await driveError(src); setPlayErr(m || (unplayable(actClip) ? `${actClip!.name}: browsers can't play this format (VOB/MPEG-2). Convert it to MP4 to see it here.` : 'This clip could not be played.') + ' The timeline keeps playing.') }} onLoadedData={() => setPlayErr('')} />
         {still && <StillImage key={still.id} clip={still} />}
         {nextStill && <img key={nextStill} src={nextStill} alt="" className="preload" />}
         {playErr && act && src && <div className="pl-gap err small pl-err">{playErr}</div>}
