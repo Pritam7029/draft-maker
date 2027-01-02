@@ -8,11 +8,11 @@ export const cleanText = (t: string) => t.replace(/\s+/g, ' ').trim()
 export interface Line { text: string; cueId: string | null }
 
 /**
- * The script's narration lines, without headings and footage blocks. A run of lines goes with the
+ * The script's narration lines, without headings, notes to the editor and footage blocks. A run of lines goes with the
  * footage written under it; if the script opens with footage, with the footage written above it.
  */
 export function narrationLines(html: string): Line[] {
-  const blocks = scriptBlocks(html).filter((b) => b.type === 'footage' || !b.heading)
+  const blocks = scriptBlocks(html).filter((b) => b.type === 'footage' || (!b.heading && !b.note))
   const above = blocks[0]?.type === 'footage'
   const out: Line[] = []
   let first = true, cue: string | null = null
@@ -48,15 +48,16 @@ export const strays = (d: TimelineData, lines: Line[]) => {
 /**
  * Make the Script track say what the script says, in the same order. Lines already on the track stay
  * where they are; a new or edited line takes the place of the one it replaced, or starts with its footage.
+ * `fresh` lines every line up with its footage again, wherever it was before.
  */
-export function layLines(d: TimelineData, lines: Line[], durOf: (text: string) => number | undefined): TimelineData {
-  if (trackMatches(d, lines)) return d
+export function layLines(d: TimelineData, lines: Line[], durOf: (text: string) => number | undefined, fresh = false): TimelineData {
+  if (!fresh && trackMatches(d, lines)) return d
   const old = groups(d), used = new Set<number>()
   const match = lines.map((l) => { const i = old.findIndex((g, k) => !used.has(k) && g.text === l.text); if (i >= 0) used.add(i); return i })
   const key = (i: number) => String(i)
   const kept = match.filter((i) => i >= 0)
-  const stay = longestInOrder([...kept].sort((a, b) => a - b).map(key), kept.map(key))
-  const replaced = old.filter((_, i) => !used.has(i))
+  const stay = fresh ? new Set<string>() : longestInOrder([...kept].sort((a, b) => a - b).map(key), kept.map(key))
+  const replaced = fresh ? [] : old.filter((_, i) => !used.has(i))
   const startOf = new Map(d.video.map((v) => [v.id, v.start]))
   const script: TLScript[] = []
   let end = 0

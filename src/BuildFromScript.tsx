@@ -4,9 +4,10 @@ import type { Node as PMNode } from '@tiptap/pm/model'
 import { cueText, type TimeRange } from './lib/cues'
 import type { Placement } from './lib/cueSync'
 import { parseClipTime, type ScriptItem } from './lib/links'
+import { layLines, narrationLines, strays } from './narration/lines'
 import { useApp } from './state/AppContext'
 import { existing, openLink, sourceKey, useFile as pickFile, type Media } from './timeline/scriptMedia'
-import { tl } from './timeline/store'
+import { tl, useTimelineData } from './timeline/store'
 import { STILL_SECONDS, fmtTime, isStill, type Clip } from './timeline/types'
 
 type Source = { status: 'loading' } | { status: 'ok'; media: Media } | { status: 'fail'; error: string }
@@ -47,6 +48,9 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
   const [sources, setSources] = useState<Record<string, Source>>({})
   const [edits, setEdits] = useState<Record<string, Edit>>({})
   const [onlyFix, setOnlyFix] = useState(false)
+  const [speech, setSpeech] = useState(true) // also put the narration lines on the Script track
+  const data = useTimelineData(), withLines = speech && !data.sLocked
+  const extra = useMemo(() => strays(data, narrationLines(scriptApi.current?.getHtml() ?? '')), [data.script, scan])
   const [err, setErr] = useState('')
   const box = useRef<HTMLDivElement>(null)
   const live = useRef(true)
@@ -108,7 +112,7 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
   const fixes = rows.filter((r) => r.fix).length
   const on = rows.filter((r) => r.on), pics = on.filter((r) => r.still).length, vids = on.length - pics
   const sum = on.reduce((a, r) => a + r.range!.out - r.range!.in, 0)
-  const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+  const count = (n: number, w: string, many = `${w}s`) => `${n} ${n === 1 ? w : many}`
 
   const build = () => {
     // Every file the script links to goes in the footage bin, also the ones that aren't placed
@@ -135,7 +139,14 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
       return { pos: r.item.pos, replace, clipId: c.id, name: c.name, ...r.range! }
     })
     if (!scriptApi.current?.placeLinks(scan.doc, () => next, places)) return setErr('The script changed while this was open. Close this and try again.')
-    onClose(places.length ? `${count(places.length, 'item')} placed on the timeline. To undo, press ↶ above the script.` : 'Files added to Footage.')
+    let lines = 0
+    if (withLines) {
+      const l = narrationLines(scriptApi.current.getHtml())
+      lines = l.length
+      tl.update((d) => layLines(d, l, () => undefined, true))
+    }
+    const put = [places.length && count(places.length, 'clip or image', 'clips and images'), lines && count(lines, 'narration line')].filter(Boolean).join(' and ')
+    onClose(!put ? 'Files added to Footage.' : `${put} placed on the timeline.${places.length ? ' To undo, press ↶ above the script.' : ''}`)
   }
 
   return (
@@ -177,10 +188,11 @@ function Review({ scriptId, scan, onClose }: { scriptId: string; scan: { doc: PM
         </div>
         <div className="bs-foot">
           <span className="small">{loading ? 'Opening links…' : `${count(vids, 'clip')} and ${count(pics, 'image')}, ${fmtTime(sum)} in total`}</span>
+          <label className="small" title="Each line starts with the footage it belongs to"><input type="checkbox" checked={withLines} disabled={data.sLocked} onChange={(e) => setSpeech(e.target.checked)} /> {data.sLocked ? 'Unlock the Script track to add narration lines' : `Add narration lines${withLines && extra ? ` (replaces ${count(extra, 'block')} on the Script track)` : ''}`}</label>
           {err && <span className="err small" role="alert">{err}</span>}
           <span className="spacer" />
           <button onClick={() => onClose()}>Cancel</button>
-          <button className="primary" disabled={loading || !rows.some((r) => r.clip)} onClick={build}>{on.length || loading ? 'Place on timeline' : 'Add to Footage'}</button>
+          <button className="primary" disabled={loading || (!withLines && !rows.some((r) => r.clip))} onClick={build}>{on.length || loading || withLines ? 'Place on timeline' : 'Add to Footage'}</button>
         </div>
       </div>
     </div>

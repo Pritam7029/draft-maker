@@ -55,7 +55,7 @@ export function clipByName<C extends { name: string }>(clips: C[], name: string)
 }
 
 export type ScriptBlock =
-  | { type: 'narration'; text: string; heading?: boolean }
+  | { type: 'narration'; text: string; heading?: boolean; note?: boolean } // note = an instruction to the editor, not read aloud
   | { type: 'footage'; cueId: string | null; clipId: string | null; name: string; range: TimeRange | null }
 
 /** The script as an ordered list of blocks, e.g. to read narration aloud and skip footage. */
@@ -70,6 +70,10 @@ export function scriptBlocks(html: string): ScriptBlock[] {
       }
     el.querySelectorAll('br').forEach((b) => b.replaceWith('\n'))
     el.querySelectorAll('li').forEach((li) => li.append('\n'))
-    return { type: 'narration', text: (el.textContent ?? '').trim(), ...(/^H\d$/.test(el.tagName) ? { heading: true } : {}) }
+    const line = (el.textContent ?? '').trim(), next = el.nextElementSibling
+    // "Note: …", "[Play these two clips …]", and lines whose link became the footage block below them
+    const note = /^\W*note\s*:/i.test(line) || line.startsWith('[') || !/[\p{L}\p{N}]/u.test(line)
+      || (!!el.querySelector('a[href^="http"]') && !!next && (next.hasAttribute('data-footage') || !!matchCue(next.textContent ?? '')))
+    return { type: 'narration', text: line, ...(/^H\d$/.test(el.tagName) ? { heading: true } : {}), ...(note ? { note } : {}) }
   }).filter((b) => b.type === 'footage' || b.text)
 }

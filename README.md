@@ -49,7 +49,7 @@ See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rule
 - Setup: run `supabase/migrations/20261227_narration.sql`, deploy `narrate` with JWT verification off (it checks a passcode itself), and add the secrets `ELEVENLABS_API_KEY` and `NARRATION_PASSCODE` (12+ characters) under Edge Functions → Secrets.
 
 ## Build timeline from script
-- Timeline → **Build from script** finds the links in the script with their times (`Clip @ 23.31 — 23.40` is minutes.seconds), shows a list to check, then puts footage blocks in the script and clips on the timeline in script order. Undo with ↶ above the script. Code: `src/lib/links.ts`, `src/BuildFromScript.tsx`.
+- Timeline → **Build from script** finds the links in the script with their times (`Clip @ 23.31 — 23.40` is minutes.seconds), shows a list to check, then puts footage blocks in the script and clips on the timeline in script order. It also puts the narration lines on the Script track, each starting with its footage. Undo with ↶ above the script. Code: `src/lib/links.ts`, `src/BuildFromScript.tsx`.
 - Still images are clips whose `mime` starts with `image/`. They last 5 s by default and stretch freely.
 - Edge function `supabase/functions/grab-image` copies linked pictures into the public `references` bucket (`script-images/`). It only opens links that are in the saved script. Deploy it with JWT verification off.
 
