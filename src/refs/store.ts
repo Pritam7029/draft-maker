@@ -85,8 +85,9 @@ export async function deleteRef(r: Ref) {
 /** Upload a video file; returns its public URL and storage path. */
 export async function uploadFile(id: string, f: File): Promise<{ url: string; path: string }> {
   if (!supabase) throw new Error('Uploads need Supabase; paste a link instead')
-  const path = `${id}/${f.name.replace(/[^\w.-]+/g, '_')}`
-  const { error } = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type, upsert: true })
+  // A new path each time: replacing a file needs more rights than the site has
+  const path = `${id}/${Date.now()}-${f.name.replace(/[^\w.-]+/g, '_')}`
+  const { error } = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type })
   if (error) throw new Error(error.message.includes('maximum') || error.message.includes('size') ? 'File too large (Supabase free plan allows up to 50 MB)' : error.message)
   return { url: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl, path }
 }
